@@ -29,6 +29,8 @@ export const useChatQuery = ({ queryKey, apiUrl, paramKey, paramValue }: ChatQue
         data,
         fetchNextPage,
         hasNextPage,
+        isFetching,
+        isFetchNextPageError,
         isFetchingNextPage, 
         status
     } = useInfiniteQuery({
@@ -36,12 +38,15 @@ export const useChatQuery = ({ queryKey, apiUrl, paramKey, paramValue }: ChatQue
         queryFn: fetchMessages,
         initialPageParam: undefined, 
         getNextPageParam: (lastPage) => lastPage?.nextCursor ?? undefined,
-        refetchInterval: 1000, 
+        // Chỉ polling khi socket mất kết nối; socket đang online thì để nó cập nhật cache
+        refetchInterval: isConnected ? false : 1000,
     });
     return {
         data,
         fetchNextPage,
         hasNextPage,
+        isFetching,
+        isFetchNextPageError,
         isFetchingNextPage,
         status,
     };

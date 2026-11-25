@@ -14,7 +14,7 @@ const DeleteServerModal = () => {
   const handleDelete = async () => {
     try {
         setIsLoading(true)
-        await axios.patch(`/api/servers/${server?.id}`)
+        await axios.delete(`/api/servers/${server?.id}`)
         onClose()
         router.refresh()
         router.push("/")

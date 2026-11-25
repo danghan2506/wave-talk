@@ -10,7 +10,6 @@ import { Plus } from "lucide-react"
 import { Input } from "../ui/input"
 import { useModal } from "@/hooks/use-modal-store"
 import {EmojiPicker} from "@/components/emoji-picker"
-import { useRouter } from "next/navigation"
 interface ChatInputProps {
     apiUrl: string
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,26 +19,28 @@ interface ChatInputProps {
 }
 const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
   const {onOpen} = useModal()
-  const router = useRouter()
   const contentForm = useForm<ContentFormData>({
     resolver :zodResolver(contentFormSchema),
     defaultValues: {
         content: "",
     }
   })
-  const isLoading = contentForm.formState.isSubmitting
   const onSubmit = async(values : z.infer<typeof contentFormSchema>) => {
+    // Xoá input ngay để người dùng có thể gõ tin tiếp, không phải chờ API
+    contentForm.reset()
     try{
       const url = qs.stringifyUrl({
         url: apiUrl,
         query
       })
       await axios.post(url, values)
-      contentForm.reset()
-      router.refresh()
     }
     catch(error){
       console.log(error)
+      // Khôi phục nội dung nếu gửi lỗi và người dùng chưa gõ tin mới
+      if (!contentForm.getValues("content")) {
+        contentForm.setValue("content", values.content)
+      }
     }
   }
     return (
@@ -62,7 +63,6 @@ const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
         
                   {/* Input field */}
                   <Input
-                    disabled={isLoading} // Vô hiệu hóa khi đang gửi
                     className="px-14 py-6 bg-stone-200/90 dark:bg-zinc-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-zinc-200"
                     placeholder={`Message ${
                       type === "conversation" ? name : "#" +`${name}`

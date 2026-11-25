@@ -21,7 +21,7 @@ export async function PATCH(req: Request, {params}: {params: Promise<{serverId: 
     return NextResponse.json(server)    
     } catch (error) {
          console.error("An error occured", error)
-        return new NextResponse("Internal server error", {status: 404})
+        return new NextResponse("Internal server error", {status: 500})
     }
 }
 export async function DELETE(req: Request, {params}: {params: Promise<{serverId: string}>}){
@@ -39,6 +39,6 @@ export async function DELETE(req: Request, {params}: {params: Promise<{serverId:
     return NextResponse.json(server)    
     } catch (error) {
          console.error("An error occured", error)
-        return new NextResponse("Internal server error", {status: 404})
+        return new NextResponse("Internal server error", {status: 500})
     }
 }

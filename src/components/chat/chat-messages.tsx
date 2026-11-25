@@ -42,12 +42,14 @@ const ChatMessages = ({
   const addKey = `chat:${chatId}:messages`;
   const updateKey = `chat:${chatId}:messages:update`;
   const chatRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
 
   const {
     data,
     fetchNextPage,
     hasNextPage,
+    isFetching,
+    isFetchNextPageError,
     isFetchingNextPage,
     status,
   } = useChatQuery({
@@ -57,12 +59,12 @@ const ChatMessages = ({
     paramValue,
   });
   useChatSocket({ queryKey, addKey, updateKey });
-  useChatScroll({
+  const handleScroll = useChatScroll({
     chatRef,
-    bottomRef,
+    historyRef,
     loadMore: fetchNextPage,
-    shouldLoadMore: !isFetchingNextPage && !!hasNextPage,
-    count: data?.pages?.[0]?.items?.length ?? 0,
+    shouldLoadMore: hasNextPage && !isFetching && !isFetchNextPageError,
+    latestMessageId: data?.pages[0]?.items[0]?.id,
   });
 
   if (status === "pending") {
@@ -75,7 +77,7 @@ const ChatMessages = ({
       </div>
     );
   }
-  if (status === "error") {
+  if (status === "error" && !data) {
     return (
       <div className="flex flex-col flex-1 justify-center items-center">
         <ServerCrash className="h-7 w-7 text-stone-500 my-4" />
@@ -86,22 +88,8 @@ const ChatMessages = ({
     );
   }
   return (
-    <div ref={chatRef} className="flex-1 flex flex-col py-4 overflow-y-auto">
-      {!hasNextPage && <div className="flex-1"/>}
-      {!hasNextPage && (
-        <ChatWelcome type={type} name={name} />
-      )}
-      {hasNextPage && (
-        <div className="flex justify-center">
-          {isFetchingNextPage ? (
-            <Loader2 className="h-5 w-5 text-stone-500 animate-spin my-2" />
-          ) : (
-            <button onClick={() => fetchNextPage()}
-              className="text-zinc-500 hover:text-zinc-600 dark:text-zinc-400 text-xs my-4 dark:hover:text-zinc-300 transition">Load previous messages</button>
-          )}
-        </div>
-      )}
-      <div className="flex flex-col-reverse mt-auto">
+    <div ref={chatRef} onScroll={handleScroll} className="flex-1 min-h-0 flex flex-col-reverse py-4 overflow-y-auto">
+      <div className="flex shrink-0 flex-col-reverse">
         {data?.pages?.map((group, i) => (
           <Fragment key={i}>
             {group.items.map((message: MessageWithMemberWithProfile) => (
@@ -122,7 +110,24 @@ const ChatMessages = ({
           </Fragment>
         ))}
       </div>
-      <div ref={bottomRef} />
+      {hasNextPage ? (
+        <div ref={historyRef} className="flex min-h-12 shrink-0 items-center justify-center [overflow-anchor:none]">
+          {isFetchingNextPage ? (
+            <Loader2 className="h-5 w-5 text-stone-500 animate-spin" />
+          ) : (
+            <button
+              type="button"
+              disabled={isFetching}
+              onClick={() => fetchNextPage({ cancelRefetch: false })}
+              className="text-zinc-500 hover:text-zinc-600 dark:text-zinc-400 text-xs dark:hover:text-zinc-300 transition"
+            >
+              Load previous messages
+            </button>
+          )}
+        </div>
+      ) : (
+        <ChatWelcome type={type} name={name} />
+      )}
     </div>
   );
 };

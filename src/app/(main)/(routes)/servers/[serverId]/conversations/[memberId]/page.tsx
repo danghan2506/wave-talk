@@ -41,14 +41,14 @@ const MemberIdPage = async ({ params, searchParams }: MemberIdPageProps) => {
   const {video} = await searchParams
   const otherMember = memberOne.profileId === profile.id ? memberTwo : memberOne;
   return (
-    <div className="bg-white dark:bg-[#313338] flex flex-col min-h-screen">
+    <div className="bg-white dark:bg-[#313338] flex flex-col h-dvh">
       <ChatHeader imageUrl={otherMember.profile.imageUrl} name={otherMember.profile.name} serverId={serverId} type="conversation"/>
       {/* {video && (
         <MediaRoom chatId={conversation.id} video={true} audio={true}/>
       )} */}
       {!video && (
         <>
-<ChatMessages member={currentMember} name={otherMember.profile.name} chatId={conversation.id} type="conversation" apiUrl="/api/direct-messages" paramKey="conversationId" paramValue={conversation.id} socketUrl="/api/socket/direct-messages" socketQuery={{conversationId: conversation.id}}/>
+<ChatMessages key={conversation.id} member={currentMember} name={otherMember.profile.name} chatId={conversation.id} type="conversation" apiUrl="/api/direct-messages" paramKey="conversationId" paramValue={conversation.id} socketUrl="/api/socket/direct-messages" socketQuery={{conversationId: conversation.id}}/>
 <ChatInput name={otherMember.profile.name} type="conversation" apiUrl="/api/socket/direct-messages" query={{conversationId: conversation.id}}/>
         </>
       )}

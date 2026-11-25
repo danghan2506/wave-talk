@@ -13,42 +13,36 @@ export default async function handler(req: NextApiRequest, res: NextApiResponseS
         const {serverId, channelId} = req.query
         if(!profile) return res.status(401).json({error: "Unauthorized"})
         if(!content) return res.status(401).json({error: "Unauthorized"})
-        if(!serverId) return res.status(401).json({error: "Unauthorized"})
-        if(!channelId) return res.status(401).json({error: "Unauthorized"})
-        const server = await db.server.findFirst({
+        if(!serverId || typeof serverId !== "string") return res.status(401).json({error: "Unauthorized"})
+        if(!channelId || typeof channelId !== "string") return res.status(401).json({error: "Unauthorized"})
+
+        // 1 query thay cho 3: kiểm tra user là member của server,
+        // channel thuộc server đó và lấy luôn member.id
+        const member = await db.member.findFirst({
             where: {
-                id: serverId as string,
-                members: {
-                    some: {
-                        profileId: profile.id
+                serverId,
+                profileId: profile.id,
+                server: {
+                    channels: {
+                        some: {
+                            id: channelId
+                        }
                     }
                 }
             },
-            include: {
-                members: true
+            select: {
+                id: true
             }
         })
-        if(!server) {
-            return res.status(404).json("Server not found!")
+        if(!member) {
+            return res.status(404).json("Member or channel not found!")
         }
-        const channel = await db.channel.findFirst({
-             where: {
-                id: channelId as string,
-                serverId: serverId as string
-            },
-        })
-        if(!channel) {
-            return res.status(404).json("channel not found!")
-        }
-        const member = await server.members.find((member) => member.profileId === profile.id)
-         if(!member) {
-            return res.status(404).json("member not found!")
-        }
+
         const message = await db.message.create({
             data: {
                 content,
                 fileUrl,
-                channelId: channelId as string,
+                channelId,
                 memberId: member.id
             },
             include: {
@@ -65,5 +59,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponseS
         return res.status(200).json(message)
     } catch (error) {
         console.log("[MESSAGES_POST]", error)
+        return res.status(500).json({error: "Internal error"})
     }
 }

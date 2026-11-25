@@ -1,56 +1,46 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject, type UIEvent } from "react";
 
 type ChatScrollProps = {
-  chatRef: React.RefObject<HTMLDivElement | null>;
-  bottomRef: React.RefObject<HTMLDivElement | null>;
+  chatRef: RefObject<HTMLDivElement | null>;
+  historyRef: RefObject<HTMLDivElement | null>;
   shouldLoadMore: boolean;
-  loadMore: () => void;
-  count: number;
+  loadMore: (options: { cancelRefetch: boolean }) => void;
+  latestMessageId?: string;
 };
 
 export const useChatScroll = ({
   chatRef,
-  bottomRef,
+  historyRef,
   shouldLoadMore,
   loadMore,
-  count,
+  latestMessageId,
 }: ChatScrollProps) => {
-  const [hasInitialized, setHasInitialized] = useState(false);
+  const isNearBottom = useRef(true);
 
   useEffect(() => {
-    const topDiv = chatRef?.current;
-    const handleScroll = () => {
-      const scrollTop = topDiv?.scrollTop;
-      if (scrollTop === 0 && shouldLoadMore) {
-        loadMore()
-      }
-    };
-    topDiv?.addEventListener("scroll", handleScroll);
-    return () => {
-      topDiv?.removeEventListener("scroll", handleScroll);
-    }
-  }, [shouldLoadMore, loadMore, chatRef]);
+    const chat = chatRef.current;
+    const history = historyRef.current;
+    if (!chat || !history || !shouldLoadMore) return;
 
-  useEffect(() => {
-    const bottomDiv = bottomRef?.current;
-    const topDiv = chatRef.current;
-    const shouldAutoScroll = () => {
-      if (!hasInitialized && bottomDiv) {
-        setHasInitialized(true);
-        return true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        loadMore({ cancelRefetch: false });
       }
-      if (!topDiv) {
-        return false;
-      }
-      const distanceFromBottom = topDiv.scrollHeight - topDiv.scrollTop - topDiv.clientHeight;
-      return distanceFromBottom <= 100;
+    }, { root: chat, rootMargin: "120px 0px 0px 0px" });
+
+    observer.observe(history);
+    return () => observer.disconnect();
+  }, [chatRef, historyRef, shouldLoadMore, loadMore]);
+
+  useLayoutEffect(() => {
+    const chat = chatRef.current;
+    if (chat && isNearBottom.current) {
+      chat.scrollTop = 0;
     }
-    if (shouldAutoScroll()) {
-      setTimeout(() => {
-        bottomRef.current?.scrollIntoView({
-          behavior: "smooth",
-        });
-      }, 100);
-    }
-  }, [bottomRef, chatRef, count, hasInitialized]);
-}
+  }, [chatRef, latestMessageId]);
+
+  return (event: UIEvent<HTMLDivElement>) => {
+    // In the reversed list, zero is the newest end of the chat.
+    isNearBottom.current = event.currentTarget.scrollTop >= -100;
+  };
+};

@@ -30,7 +30,7 @@ const ChannelIdPage = async ({ params }: channelIdProps) => {
   });
   if (!channel || !member) return redirect("/");
   return (
-    <div className="bg-white dark:bg-[#313338] flex flex-col min-h-screen">
+    <div className={`bg-white dark:bg-[#313338] flex flex-col ${channel.type === "TEXT" ? "h-dvh" : "min-h-screen"}`}>
       <ChatHeader
         name={channel.name}
         serverId={channel.serverId}
@@ -39,6 +39,7 @@ const ChannelIdPage = async ({ params }: channelIdProps) => {
       {channel.type === "TEXT" && (
         <>
          <ChatMessages
+        key={channel.id}
         member={member}
         name={channel.name}
         type="channel"
