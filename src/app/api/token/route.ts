@@ -36,8 +36,10 @@ export async function GET(req: NextRequest) {
     if (!key || !secret || !process.env.NEXT_PUBLIC_LIVEKIT_URL) {
       return json({ error: "Room service unavailable" }, 503)
     }
+    // Older profiles interpolated a missing Clerk name field as the literal "null".
+    const name = profile.name === "null null" ? "Participant" : profile.name.replace(/^null | null$/g, "")
     const token = new AccessToken(key, secret, {
-      identity: profile.id, name: profile.name, ttl: "5m",
+      identity: profile.id, name, ttl: "5m",
       metadata: JSON.stringify({ imageUrl: profile.imageUrl }),
     })
     token.addGrant({ room: `${kind}:${id}`, roomJoin: true, canPublish: true, canSubscribe: true })

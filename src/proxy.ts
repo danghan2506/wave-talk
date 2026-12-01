@@ -1,7 +1,8 @@
 import { clerkMiddleware , createRouteMatcher} from '@clerk/nextjs/server'
 const isRoutePublic = createRouteMatcher(['/sign-in(.*)', '/sign-up(.*)', "/api/uploadthing"])
 export default clerkMiddleware(async (auth, req) => {
-  if (!isRoutePublic(req)) {
+  // The token handler checks the session and returns its own JSON 401.
+  if (req.nextUrl.pathname !== "/api/token" && !isRoutePublic(req)) {
     await auth.protect()
   }
 

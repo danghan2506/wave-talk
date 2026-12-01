@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState, type ReactNode } from "react"
+import { useCallback, useRef, useState, type ReactNode } from "react"
 import { LiveKitRoom } from "@livekit/components-react"
 import "@livekit/components-styles"
 import { useRoomToken } from "@/hooks/use-room-token"
@@ -19,13 +19,23 @@ function RoomAttempt({ kind, id, audio, video, theme, children, retry }: RoomPro
   const result = useRoomToken(kind, id)
   const [connected, setConnected] = useState(false)
   const [failure, setFailure] = useState("")
-  const onConnected = useCallback(() => setConnected(true), [])
+  const [deviceWarning, setDeviceWarning] = useState("")
+  const joined = useRef(false)
+  const onConnected = useCallback(() => {
+    joined.current = true
+    setConnected(true)
+  }, [])
   const onDisconnected = useCallback(() => {
-    setFailure(previous => previous || (connected ? "Disconnected" : "Unable to connect to the room."))
-  }, [connected])
-  const onDeviceFailure = useCallback(() => setFailure("Check microphone or camera permissions and try again."), [])
+    const message = joined.current ? "Disconnected" : "Unable to connect to the room."
+    setFailure(previous => previous || message)
+  }, [])
+  const onDeviceFailure = useCallback(() => {
+    const message = "Check microphone, camera, or screen-sharing permissions and try again."
+    if (joined.current) setDeviceWarning(message)
+    else setFailure(message)
+  }, [])
   const onError = useCallback((error: Error) => {
-    if (error.name === "NotAllowedError") onDeviceFailure()
+    if (joined.current || error.name === "NotAllowedError") onDeviceFailure()
     else setFailure(previous => previous || "Unable to connect to the room.")
   }, [onDeviceFailure])
 
@@ -42,8 +52,16 @@ function RoomAttempt({ kind, id, audio, video, theme, children, retry }: RoomPro
     <LiveKitRoom serverUrl={process.env.NEXT_PUBLIC_LIVEKIT_URL} token={result.token}
       connect audio={audio} video={video} options={{ adaptiveStream: true, dynacast: true }}
       onError={onError} onConnected={onConnected} onDisconnected={onDisconnected}
-      onMediaDeviceFailure={onDeviceFailure} data-lk-theme={theme} className="h-full">
-      {connected ? children : <RoomStatus>Connecting to room…</RoomStatus>}
+      onMediaDeviceFailure={onDeviceFailure} data-lk-theme={theme} className="flex h-full flex-col">
+      {deviceWarning && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 p-2">
+          {deviceWarning}
+          <button type="button" onClick={() => setDeviceWarning("")} className="underline">Dismiss</button>
+        </div>
+      )}
+      <div className="min-h-0 flex-1">
+        {connected ? children : <RoomStatus>Connecting to room…</RoomStatus>}
+      </div>
     </LiveKitRoom>
   )
 }

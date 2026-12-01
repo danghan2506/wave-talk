@@ -14,9 +14,18 @@ function fixture(path: string, exports: object) {
 
 const profiles = ["first", "second", "third"].map(id => ({ id, name: "Mai", imageUrl: "/" + id }))
 let signedIn: string | null = null
-fixture("@clerk/nextjs/server", { auth: () => ({ userId: signedIn }) })
+let clerkUser = { id: "new", firstName: null as string | null, lastName: null as string | null,
+  imageUrl: "/new", emailAddresses: [{ emailAddress: "private@example.invalid" }] }
+const { createRouteMatcher } = modules("@clerk/nextjs/server")
+fixture("@clerk/nextjs/server", {
+  auth: () => ({ userId: signedIn }), currentUser: () => clerkUser,
+  clerkMiddleware: (handler: unknown) => handler, createRouteMatcher,
+})
 fixture("../src/lib/db", { db: {
-  profile: { findUnique: ({ where }: { where: { userId: string } }) => profiles.find(p => p.id === where.userId) },
+  profile: {
+    findUnique: ({ where }: { where: { userId: string } }) => profiles.find(p => p.id === where.userId),
+    create: ({ data }: { data: { name: string } }) => data,
+  },
   channel: { findUnique: ({ where }: { where: { id: string } }) => {
     const type = ({ voice: "AUDIO", video: "VIDEO", text: "TEXT" } as Record<string, string>)[where.id]
     return type && { id: where.id, type, serverId: "server" }
@@ -82,6 +91,49 @@ test("room-access returns uncached JSON without issuing a token for unavailable 
   }
 })
 
+test("profile creation stores partial Clerk names and a public fallback for nameless accounts", async () => {
+  const { initialProfile } = modules("../src/lib/initial-profile")
+  for (const [firstName, lastName, expected] of [
+    ["Mai", null, "Mai"], [null, "Pham", "Pham"], ["Mai", "Pham", "Mai Pham"], [null, null, "Participant"],
+  ] as const) {
+    clerkUser = { ...clerkUser, firstName, lastName }
+    assert.equal((await initialProfile()).name, expected)
+  }
+})
+
+test("room-access handles legacy missing-name markers and retains ordinary display names", async t => {
+  const { GET } = modules("../src/app/api/token/route")
+  const profile = profiles[0]
+  const original = profile.name
+  t.after(() => { profile.name = original })
+  signedIn = profile.id
+  for (const [saved, expected] of [
+    ["Mai null", "Mai"], ["null Mai", "Mai"], ["null null", "Participant"],
+    ["Mai Null", "Mai Null"], ["Mai null Anh", "Mai null Anh"], ["nullified", "nullified"],
+  ]) {
+    profile.name = saved
+    const response = await GET(new NextRequest("http://fixture.invalid/api/token?kind=channel&room=voice"))
+    assert.equal(response.status, 200)
+    assert.equal(issued.at(-1)!.options.name, expected)
+  }
+})
+
+test("the exact token endpoint owns signed-out JSON errors while adjacent routes stay protected", async () => {
+  const proxy = modules("../src/proxy").default
+  const { GET } = modules("../src/app/api/token/route")
+  signedIn = null
+  const auth = { protect: () => { throw Error("Clerk protection") } }
+  const request = new NextRequest("http://fixture.invalid/api/token?kind=channel&room=voice")
+  await proxy(auth, request)
+  const response = await GET(request)
+  assert.equal(response.status, 401)
+  assert.equal(response.headers.get("cache-control"), "no-store")
+  assert.deepEqual(await response.json(), { error: "Unauthorized" })
+  for (const path of ["/api/token/details", "/api/tokens", "/api/messages"]) {
+    await assert.rejects(proxy(auth, new NextRequest("http://fixture.invalid" + path)), /Clerk protection/)
+  }
+})
+
 test("Docker exposes the public call URL before the frontend build and keeps credentials at runtime", () => {
   const build = readFileSync("Dockerfile", "utf8").split("RUN npm run build")[0]
   assert.match(build, /^ARG NEXT_PUBLIC_LIVEKIT_URL\s*$/m)
@@ -142,6 +194,10 @@ test("room components recover from token, connection, and device failures and ca
     await act(() => events.onError(new Error("Connection failed")))
     assert.match(container.textContent!, /retry/i)
     await retry()
+    await reply({ token: "permission-required" })
+    await act(() => events.onMediaDeviceFailure())
+    assert.match(container.textContent!, /permissions.*retry/i)
+    await retry()
     await reply({ token: "another" })
     await act(() => events.onConnected())
     if (file === "audio-room") {
@@ -149,11 +205,22 @@ test("room components recover from token, connection, and device failures and ca
       assert.doesNotMatch(container.textContent!, /private-id/)
     }
     await act(() => events.onMediaDeviceFailure())
-    assert.match(container.textContent!, /microphone|camera/i)
-    await retry()
-    await reply({ token: "again" })
-    await act(() => events.onConnected())
+    const connectedText = file === "audio-room" ? /Voice Connected/ : file === "video-room" ? /Video Call/ : /Conference/
+    assert.match(container.textContent!, connectedText)
+    assert.match(container.querySelector('[role="status"]')?.textContent ?? "", /screen-sharing permissions/)
+    const dismiss = [...container.querySelectorAll("button")].find(button => button.textContent === "Dismiss")
+    assert.ok(dismiss)
+    await act(() => dismiss.click())
+    assert.equal(container.querySelector('[role="status"]'), null)
+    assert.match(container.textContent!, connectedText)
+    await act(() => events.onError(Object.assign(new Error("Denied"), { name: "NotAllowedError" })))
+    assert.match(container.querySelector('[role="status"]')?.textContent ?? "", /permissions/)
+    assert.match(container.textContent!, connectedText)
     await act(() => events.onDisconnected())
+    assert.match(container.textContent!, /disconnected/i)
+    await retry()
+    await reply({ token: "rapid-transition" })
+    await act(() => { events.onConnected(); events.onDisconnected() })
     assert.match(container.textContent!, /disconnected/i)
     assert.match(container.textContent!, /retry/i)
     await act(() => root.unmount())
