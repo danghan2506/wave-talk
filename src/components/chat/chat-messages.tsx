@@ -1,13 +1,21 @@
 "use client";
-import { Member, Profile, Message } from "@/generated/prisma/client";
+import type { Member, Profile, Message } from "@/generated/prisma/client";
 import ChatWelcome from "./chat-welcome";
 import { useChatQuery } from "@/hooks/use-chat-query";
-import { Loader2, ServerCrash } from "lucide-react";
-import { Fragment, useRef } from "react";
+import { ArrowDown, Loader2, ServerCrash } from "lucide-react";
+import { useEffect, useRef } from "react";
 import ChatItem from "./chat-item";
 import { format } from "date-fns";
 import { useChatSocket } from "@/hooks/use-chat-socket";
-import { useChatScroll } from "@/hooks/use-chat-scroll";
+import { Button } from "@/components/ui/button";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 interface ChatMessagesProps {
   name: string;
   member: Member;
@@ -41,7 +49,7 @@ const ChatMessages = ({
   // Phải khớp với key server emit: `chat:${channelId/conversationId}:messages`
   const addKey = `chat:${chatId}:messages`;
   const updateKey = `chat:${chatId}:messages:update`;
-  const chatRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -59,13 +67,21 @@ const ChatMessages = ({
     paramValue,
   });
   useChatSocket({ queryKey, addKey, updateKey });
-  const handleScroll = useChatScroll({
-    chatRef,
-    historyRef,
-    loadMore: fetchNextPage,
-    shouldLoadMore: hasNextPage && !isFetching && !isFetchNextPageError,
-    latestMessageId: data?.pages[0]?.items[0]?.id,
-  });
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const history = historyRef.current;
+    if (!viewport || !history || !hasNextPage || isFetching || isFetchNextPageError) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !viewport.hasAttribute("data-pending-scroll")) {
+        void fetchNextPage({ cancelRefetch: false });
+      }
+    }, { root: viewport, rootMargin: "120px 0px 0px 0px" });
+
+    observer.observe(history);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
 
   if (status === "pending") {
     return (
@@ -87,48 +103,65 @@ const ChatMessages = ({
       </div>
     );
   }
+  // The API and socket cache store the newest messages first.
+  const messages: MessageWithMemberWithProfile[] = data?.pages.flatMap((page) => page.items).reverse() ?? [];
+
   return (
-    <div ref={chatRef} onScroll={handleScroll} className="flex-1 min-h-0 flex flex-col-reverse py-4 overflow-y-auto">
-      <div className="flex shrink-0 flex-col-reverse">
-        {data?.pages?.map((group, i) => (
-          <Fragment key={i}>
-            {group.items.map((message: MessageWithMemberWithProfile) => (
-              <ChatItem
-                key={message.id}
-                id={message.id}
-                currentMember={member}
-                member={message.member}
-                content={message.content}
-                fileUrl={message.fileUrl}
-                deleted={message.deleted}
-                timestamps={format(new Date(message.createdAt), DATE_FORMAT)}
-                isUpdated={message.updatedAt !== message.createdAt}
-                socketUrl={socketUrl}
-                socketQuery={socketQuery}
-              />
-            ))}
-          </Fragment>
-        ))}
-      </div>
-      {hasNextPage ? (
-        <div ref={historyRef} className="flex min-h-12 shrink-0 items-center justify-center [overflow-anchor:none]">
-          {isFetchingNextPage ? (
-            <Loader2 className="h-5 w-5 text-stone-500 animate-spin" />
-          ) : (
-            <button
-              type="button"
-              disabled={isFetching}
-              onClick={() => fetchNextPage({ cancelRefetch: false })}
-              className="text-zinc-500 hover:text-zinc-600 dark:text-zinc-400 text-xs dark:hover:text-zinc-300 transition"
-            >
-              Load previous messages
-            </button>
+    <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={100}>
+      <MessageScroller className="flex-1">
+        <MessageScrollerViewport ref={viewportRef}>
+          {/* Keep the loading row outside the transcript so its first message can anchor prepended history. */}
+          {hasNextPage && (
+            <div ref={historyRef} className="mt-4 flex min-h-12 items-center justify-center [overflow-anchor:none]">
+              {isFetchingNextPage ? (
+                <Loader2 className="h-5 w-5 text-stone-500 animate-spin" />
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isFetching}
+                  onClick={() => fetchNextPage({ cancelRefetch: false })}
+                >
+                  Load previous messages
+                </Button>
+              )}
+            </div>
           )}
-        </div>
-      ) : (
-        <ChatWelcome type={type} name={name} />
-      )}
-    </div>
+          <MessageScrollerContent className="justify-end gap-0 py-4">
+            {!hasNextPage && (
+              <MessageScrollerItem>
+                <ChatWelcome type={type} name={name} />
+              </MessageScrollerItem>
+            )}
+            {messages.map((message) => (
+              <MessageScrollerItem key={message.id} messageId={message.id}>
+                <ChatItem
+                  id={message.id}
+                  currentMember={member}
+                  member={message.member}
+                  content={message.content}
+                  fileUrl={message.fileUrl}
+                  deleted={message.deleted}
+                  timestamps={format(new Date(message.createdAt), DATE_FORMAT)}
+                  isUpdated={message.updatedAt !== message.createdAt}
+                  socketUrl={socketUrl}
+                  socketQuery={socketQuery}
+                />
+              </MessageScrollerItem>
+            ))}
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton
+          size="sm"
+          variant="outline"
+          onClick={() => viewportRef.current?.focus({ preventScroll: true })}
+        >
+          <ArrowDown data-icon="inline-start" aria-hidden="true" />
+          Jump to latest
+        </MessageScrollerButton>
+      </MessageScroller>
+    </MessageScrollerProvider>
   );
 };
 
