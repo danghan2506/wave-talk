@@ -1,37 +1,48 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { AccessToken } from 'livekit-server-sdk';
+import { NextRequest, NextResponse } from "next/server"
+import { AccessToken } from "livekit-server-sdk"
+import { fetchCurrentProfile } from "@/lib/current-profile"
+import { findChatMember } from "@/lib/chat-access"
+import { db } from "@/lib/db"
 
-// Do not cache endpoint result
-export const revalidate = 0;
+export const revalidate = 0
+
+function json(body: { error: string } | { token: string }, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } })
+}
 
 export async function GET(req: NextRequest) {
-  const room = req.nextUrl.searchParams.get('room');
-  const username = req.nextUrl.searchParams.get('username');
-  const imageUrl = req.nextUrl.searchParams.get('imageUrl');
-  if (!room) {
-    return NextResponse.json({ error: 'Missing "room" query parameter' }, { status: 400 });
-  } else if (!username) {
-    return NextResponse.json({ error: 'Missing "username" query parameter' }, { status: 400 });
+  try {
+    const profile = await fetchCurrentProfile()
+    if (!profile) return json({ error: "Unauthorized" }, 401)
+
+    const id = req.nextUrl.searchParams.get("room")
+    const kind = req.nextUrl.searchParams.get("kind")
+    if (!id || (kind !== "channel" && kind !== "conversation")) {
+      return json({ error: "Invalid room" }, 400)
+    }
+    let serverId: string | undefined
+    if (kind === "channel") {
+      const channel = await db.channel.findUnique({ where: { id }, select: { type: true, serverId: true } })
+      if (!channel || (channel.type !== "AUDIO" && channel.type !== "VIDEO")) {
+        return json({ error: "Room unavailable" }, 404)
+      }
+      serverId = channel.serverId
+    }
+    const member = await findChatMember({ kind, id, serverId }, profile.id)
+    if (!member) return json({ error: "Room unavailable" }, 404)
+
+    const key = process.env.LIVEKIT_API_KEY
+    const secret = process.env.LIVEKIT_API_SECRET
+    if (!key || !secret || !process.env.NEXT_PUBLIC_LIVEKIT_URL) {
+      return json({ error: "Room service unavailable" }, 503)
+    }
+    const token = new AccessToken(key, secret, {
+      identity: profile.id, name: profile.name, ttl: "5m",
+      metadata: JSON.stringify({ imageUrl: profile.imageUrl }),
+    })
+    token.addGrant({ room: `${kind}:${id}`, roomJoin: true, canPublish: true, canSubscribe: true })
+    return json({ token: await token.toJwt() })
+  } catch {
+    return json({ error: "Room service unavailable" }, 503)
   }
-
-  const apiKey = process.env.LIVEKIT_API_KEY;
-  const apiSecret = process.env.LIVEKIT_API_SECRET;
-  const wsUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
-  if (!apiKey || !apiSecret || !wsUrl) {
-    return NextResponse.json({ error: 'Server misconfigured' }, { status: 500 });
-  }
-
-  // Include imageUrl in participant metadata
-  const metadata = JSON.stringify({ imageUrl: imageUrl || '' });
-
-  const at = new AccessToken(apiKey, apiSecret, { 
-    identity: username,
-    metadata 
-  });
-  at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true });
-
-  return NextResponse.json(
-    { token: await at.toJwt() },
-    { headers: { "Cache-Control": "no-store" } },
-  );
 }

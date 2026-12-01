@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client"
 
 const modules = createRequire(__filename)
 function fixture(path: string, exports: object) {
-  modules.cache[modules.resolve(path)] = { exports } as NodeJS.Module
+  modules.cache[modules.resolve(path)] = { exports, loaded: true } as NodeJS.Module
 }
 
 const profiles = ["first", "second", "third"].map(id => ({ id, name: "Mai", imageUrl: "/" + id }))
@@ -102,7 +102,7 @@ test("room components recover from token, connection, and device failures and ca
   fixture("@livekit/components-react", {
     LiveKitRoom: (props: Events) => { events = props; return props.children },
     useParticipants: () => [participant], useLocalParticipant: () => ({ localParticipant: participant }),
-    useTracks: () => [], GridLayout: () => null, RoomAudioRenderer: () => null, TrackToggle: () => null,
+    useTracks: () => [], GridLayout: () => null, ParticipantTile: () => null, RoomAudioRenderer: () => null, TrackToggle: () => null,
     DisconnectButton: () => null, VideoConference: () => createElement("div", {}, "Conference"),
   })
   const requests: { url: string, signal?: AbortSignal | null, resolve(res: Response): void }[] = []
@@ -114,7 +114,7 @@ test("room components recover from token, connection, and device failures and ca
     window.document.body.appendChild(container)
     const root = createRoot(container)
     const render = (chatId: string) => act(() => root.render(createElement(Component, { chatId, video: true, audio: true })))
-    const reply = (data: object, status = 200) => act(() => requests.at(-1)!.resolve(Response.json(data, { status })))
+    const reply = (data: object, status = 200) => act(async () => requests.at(-1)!.resolve(Response.json(data, { status })))
     const retry = () => act(() => container.querySelector("button")!.click())
     await render("previous")
     assert.match(container.textContent!, /requesting|loading.*token/i)
@@ -124,7 +124,7 @@ test("room components recover from token, connection, and device failures and ca
     const params = new URL(requests.at(-1)!.url, "http://fixture.invalid").searchParams
     assert.equal(params.get("room"), "current")
     assert.equal(params.get("kind"), kind)
-    await act(() => previous.resolve(Response.json({ token: "stale" })))
+    await act(async () => previous.resolve(Response.json({ token: "stale" })))
     assert.match(container.textContent!, /requesting|loading.*token/i)
     await reply({ error: "Unavailable" }, 503)
     assert.match(container.textContent!, /retry/i)
@@ -135,6 +135,10 @@ test("room components recover from token, connection, and device failures and ca
     await reply({ token: "fresh" })
     assert.equal(events!.token, "fresh")
     assert.match(container.textContent!, /connecting/i)
+    await act(() => events.onDisconnected())
+    assert.match(container.textContent!, /unable to connect/i)
+    await retry()
+    await reply({ token: "fresh-after-disconnect" })
     await act(() => events.onError(new Error("Connection failed")))
     assert.match(container.textContent!, /retry/i)
     await retry()

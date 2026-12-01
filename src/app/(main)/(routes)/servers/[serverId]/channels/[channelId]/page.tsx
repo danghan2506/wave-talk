@@ -59,10 +59,10 @@ const ChannelIdPage = async ({ params }: channelIdProps) => {
         </>
       )}
       {channel.type === "AUDIO" && (
-        <AudioRoom chatId={channel.id} username={profile.name}/>
+        <AudioRoom chatId={channel.id}/>
       )}
       {channel.type === "VIDEO" && (
-        <VideoRoom chatId={channel.id} username={profile.name}/>
+        <VideoRoom chatId={channel.id}/>
       )}
     </div>
   );

@@ -131,11 +131,11 @@ To compile an optimized production build:
 npm run build
 ```
 
-For Docker builds, provide Clerk's publishable key as a build argument:
+For Docker builds, provide Clerk’s publishable key and the public LiveKit WebSocket URL at build time:
 ```bash
-docker build --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_... -t wave-talk .
+docker build --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_... --build-arg NEXT_PUBLIC_LIVEKIT_URL=wss://your-livekit-host -t wave-talk .
 ```
-Configure the same build argument in your deployment platform. Keep server secrets such as `CLERK_SECRET_KEY` in the platform's runtime environment variables; do not pass or commit them as Docker build arguments.
+Configure both build arguments in your deployment platform. Set `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `CLERK_SECRET_KEY` as runtime secrets.
 
 ### Start the Server
 To run the built production server locally:
