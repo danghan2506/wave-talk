@@ -1,5 +1,5 @@
 import type { Member } from "@/generated/prisma/client";
-import {  useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import UserAvatar from "../user-avatar";
 import ActionTooltip from "../action-tooltip";
 import { Edit, FileIcon, ShieldUser, Trash, User, UserStar } from "lucide-react";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ContentFormData, contentFormSchema } from "@/validation/form-schema"
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { Form, FormControl, FormField, FormItem } from "../ui/form";
+import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import qs from "query-string"
@@ -27,6 +27,7 @@ interface ChatItemProps {
   deleted: boolean;
   currentMember: Member;
   isUpdated: boolean;
+  updatedAt: PublicChatMessage["updatedAt"];
   socketUrl: string;
   socketQuery: Record<string, string>;
 }
@@ -45,10 +46,13 @@ const ChatItem = ({
   deleted,
   currentMember,
   isUpdated,
+  updatedAt,
   socketUrl,
   socketQuery,
 }: ChatItemProps) => {
-  const [isEditing, setIsEditing] = useState(false);
+  const [editSnapshot, setEditSnapshot] = useState<{ content: string; updatedAt: string } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const isEditing = editSnapshot !== null;
   const {onOpen} = useModal()
   const params = useParams()
   const router = useRouter()
@@ -64,38 +68,49 @@ const ChatItem = ({
         content: content
     }
   })
+  const isLoading = contentForm.formState.isSubmitting;
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent ) => {
-        if(event.key === "Escape" && isEditing || event.keyCode === 27){
-            setIsEditing(false)
-        }
+    if (!isEditing || isLoading) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setEditSnapshot(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isEditing, isLoading]);
 
+  const startEditing = () => {
+    contentForm.reset({ content });
+    setEditError(null);
+    setEditSnapshot({ content, updatedAt });
+  };
+
+  const submitEdit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editSnapshot || isLoading) return;
+    if (contentForm.getValues("content") === editSnapshot.content) {
+      setEditSnapshot(null);
+      return;
     }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => {
-        window.removeEventListener("keydown", handleKeyDown)
+
+    const conflict = "This message changed in another session. Copy your draft before reopening the editor.";
+    if (updatedAt !== editSnapshot.updatedAt || content !== editSnapshot.content) {
+      setEditError(conflict);
+      return;
     }
-  })
-  useEffect(() => {
-    contentForm.reset({
-        content: content
-    })
-  }, [content, contentForm])
-  const isLoading = contentForm.formState.isSubmitting
-  const onSubmit = async (values : ContentFormData) => {
-    try {
-        const url = qs.stringifyUrl({
-            url: `${socketUrl}/${id}`,
-            query: socketQuery
-        })
-        await axios.patch(url, values)
-        contentForm.reset()
-        setIsEditing(false)
-    } catch (error) {
-        console.log(error)
-    }
-  }
-  
+    setEditError(null);
+    void contentForm.handleSubmit(async (values) => {
+      try {
+        const url = qs.stringifyUrl({ url: `${socketUrl}/${id}`, query: socketQuery });
+        await axios.patch(url, { content: values.content, expectedUpdatedAt: editSnapshot.updatedAt });
+        setEditSnapshot(null);
+      } catch (error) {
+        setEditError(axios.isAxiosError(error) && error.response?.status === 409
+          ? conflict
+          : "Could not save your edit. Try again.");
+      }
+    })(event);
+  };
+
   // Determine file type from content (filename) or URL
   const getExtensionFromString = (str: string | null) => {
     if (!str) return null;
@@ -224,18 +239,20 @@ const ChatItem = ({
           )}
           {!fileUrl && isEditing && (
             <Form {...contentForm}>
-                <form className="flex items-center w-full gap-x-2 pt-2" onSubmit={contentForm.handleSubmit(onSubmit) }>
+                <form className="flex items-center w-full gap-x-2 pt-2" onSubmit={submitEdit}>
                     <FormField control={contentForm.control} name="content" render={({field}) => (
                         <FormItem className="flex-1">
-                            <FormControl>
-                                <div className="relative w-full">
-                                    <Input disabled={isLoading} className="p-2 bg-stone-200/90 dark:bg-stone-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-stone-200" placeholder="Editted message" {...field}></Input>
-                                </div>
-                            </FormControl>
+                            <div className="relative w-full">
+                                <FormControl>
+                                    <Input aria-label="Edit message" autoFocus disabled={isLoading} className="p-2 bg-stone-200/90 dark:bg-stone-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-stone-200" placeholder="Edit message" {...field} />
+                                </FormControl>
+                            </div>
+                            <FormMessage role="alert" />
                         </FormItem>
                     )}></FormField>
-                    <Button disabled={isLoading} size="sm" variant="default">Save</Button>
+                    <Button type="submit" disabled={isLoading} size="sm" variant="default">Save</Button>
                 </form>
+                {editError && <p role="alert" className="mt-1 text-sm text-destructive">{editError}</p>}
                 <span className="text-[10px] mt-1 text-stone-400">Press Esc to cancel, enter to save</span>
             </Form>
           )}
@@ -243,9 +260,9 @@ const ChatItem = ({
       </div>
       {canDeleteMessage && (
         <div className="hidden group-hover:flex items-center gap-x-2 absolute p-1 top-2 right-5 bg-white dark:bg-stone-800 border-rounded-sm">
-            {canEditMessage && (
+            {canEditMessage && !isEditing && (
                 <ActionTooltip label="Edit">
-                    <Edit onClick={() => setIsEditing(true)} className="cursor-pointer ml-auto w-4 h-4 text-stone-500 hover:text-zinc-600 dark:hover:text-stone-300 transition"/>
+                    <Edit onClick={startEditing} className="cursor-pointer ml-auto w-4 h-4 text-stone-500 hover:text-zinc-600 dark:hover:text-stone-300 transition"/>
                 </ActionTooltip>
             )}
              <ActionTooltip label="Delete">

@@ -18,19 +18,45 @@ export default async function handler(req: NextApiRequest, res: NextApiResponseS
     const member = await findChatMember(scope, profile.id)
     if (!member) return res.status(404).json({ error: "Chat not found" })
     const where = { id: directMessageId, conversationId, deleted: false }
-    const existing = await db.directMessage.findFirst({ where, select: { memberId: true, fileUrl: true } })
+    const findMessage = () => db.directMessage.findFirst({ where, select: chatMessageSelect })
+    const existing = await findMessage()
     if (!existing) return res.status(404).json({ error: "Message not found" })
-    const permission = messagePermissions(scope.kind, member, existing.memberId)
+    const permission = messagePermissions(scope.kind, member, existing.member.id)
     const deleting = req.method === "DELETE"
     if (deleting ? !permission.remove : !permission.edit || existing.fileUrl !== null) {
       return res.status(403).json({ error: "Forbidden" })
     }
-    const content = req.body?.content
-    if (!deleting && (typeof content !== "string" || !content)) return res.status(400).json({ error: "Content missing" })
-    const row = await db.directMessage.update({
-      where, select: chatMessageSelect,
-      data: deleting ? { fileUrl: null, content: "This message has been deleted.", deleted: true } : { content },
+    if (deleting) {
+      const row = await db.directMessage.update({
+        where, select: chatMessageSelect,
+        data: { fileUrl: null, content: "This message has been deleted.", deleted: true },
+      })
+      const message = publicChatMessage(row)
+      await emitChatMessage(res.socket?.server?.io, scope, message, true)
+      return res.status(200).json(message)
+    }
+
+    const { content, expectedUpdatedAt } = req.body ?? {}
+    if (typeof content !== "string" || !content) return res.status(400).json({ error: "Content missing" })
+    if (content === existing.content) return res.status(200).json(publicChatMessage(existing))
+    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== existing.updatedAt.toISOString()) {
+      return res.status(409).json({ error: "Message changed since editing began" })
+    }
+
+    // Advance the version even when two edits fall within the same millisecond.
+    const updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1))
+    const [row] = await db.directMessage.updateManyAndReturn({
+      where: { ...where, memberId: member.id, fileUrl: null, updatedAt: existing.updatedAt },
+      select: chatMessageSelect,
+      data: { content, updatedAt },
     })
+    if (!row) {
+      const latest = await findMessage()
+      if (!latest) return res.status(404).json({ error: "Message not found" })
+      if (latest.member.id !== member.id || latest.fileUrl !== null) return res.status(403).json({ error: "Forbidden" })
+      if (content === latest.content) return res.status(200).json(publicChatMessage(latest))
+      return res.status(409).json({ error: "Message changed since editing began" })
+    }
     const message = publicChatMessage(row)
     await emitChatMessage(res.socket?.server?.io, scope, message, true)
     return res.status(200).json(message)

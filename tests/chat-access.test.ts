@@ -38,7 +38,13 @@ function matching(where: Filter) {
     ))
   return group.filter(m => !where.profileId || m.profileId === where.profileId)
 }
-const table = { findMany: () => { reads++; return [row] }, findFirst: () => row, create: () => row, update: () => row }
+const table = {
+  findMany: () => { reads++; return [row] },
+  findFirst: () => ({ ...row, updatedAt: new Date(row.updatedAt) }),
+  create: () => row,
+  update: () => row,
+  updateManyAndReturn: ({ data }: { data: { content: string, updatedAt: Date } }) => [{ ...row, ...data }],
+}
 replaceModule("../src/lib/db", { db: {
   profile: { findUnique: ({ where }: { where: { userId: string } }) => ({ id: where.userId }) },
   member: { findFirst: ({ where }: { where: Filter }) => matching(where)[0], findMany: ({ where }: { where: Filter }) => matching(where) },
@@ -66,7 +72,9 @@ for (const [route, key, id, outside] of [
     }
   })
 
-  test(route + " mutations use current recipients and the public response for every event", async () => {
+  test(route + " mutations use current recipients and the public response for every event", async t => {
+    const edited = { ...publicMessage, content: "updated hello", updatedAt: "2026-01-01T00:00:01.000Z" }
+    t.mock.method(Date, "now", () => Date.parse(edited.updatedAt))
     for (const method of ["POST", "PATCH", "DELETE"]) {
       const name = method === "POST" ? "index" : route === "messages" ? "[messageId]" : "[directMessageId]"
       const handler = modules("../src/pages/api/socket/" + route + "/" + name).default
@@ -76,11 +84,12 @@ for (const [route, key, id, outside] of [
       const res = { socket: { server: { io: {
         to: (rooms: string[]) => ({ emit: (event: string, message: unknown) => events.push([rooms, event, message]) }),
       } } }, status: (code: number) => ({ json: (body: unknown) => ({ code, body }) }) }
-      const req = { method, query: { [key]: id, serverId: "server", messageId: "m", directMessageId: "m" }, body: { content: "hello" } }
+      const expectedMessage = method === "PATCH" ? edited : publicMessage
+      const req = { method, query: { [key]: id, serverId: "server", messageId: "m", directMessageId: "m" }, body: { content: expectedMessage.content } }
       const result = await handler(req, res)
-      assert.deepEqual(result, { code: 200, body: publicMessage })
+      assert.deepEqual(result, { code: 200, body: expectedMessage })
       const expectedRooms = route === "messages" && method !== "DELETE" ? ["profile:alice","profile:bob","profile:carol"] : ["profile:alice","profile:bob"]
-      assert.deepEqual(events, [[expectedRooms, "chat:" + id + ":messages" + (method === "POST" ? "" : ":update"), publicMessage]])
+      assert.deepEqual(events, [[expectedRooms, "chat:" + id + ":messages" + (method === "POST" ? "" : ":update"), expectedMessage]])
       if (method !== "POST") {
         profile = { id: "alice" }
         const other = await handler(req, res)

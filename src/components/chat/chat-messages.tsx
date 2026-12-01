@@ -141,6 +141,7 @@ const ChatMessages = ({
                   deleted={message.deleted}
                   timestamps={format(new Date(message.createdAt), DATE_FORMAT)}
                   isUpdated={message.updatedAt !== message.createdAt}
+                  updatedAt={message.updatedAt}
                   socketUrl={socketUrl}
                   socketQuery={socketQuery}
                 />
