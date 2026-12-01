@@ -153,7 +153,7 @@ for (const route of routes) {
     const ui = await mountEditor(t, route)
     await ui.open()
     await ui.submit("Save")
-    assert.equal(ui.input(), null)
+    assert.ok(!ui.input(), "The editor should close after submitting")
     assert.equal(ui.requests.length, 0)
     assert.doesNotMatch(ui.authorView.textContent!, /\(edited\)/)
 
@@ -162,15 +162,48 @@ for (const route of routes) {
     assert.equal(ui.input()?.value, "changed")
     await ui.typeText(original)
     await ui.submit("Enter")
-    assert.equal(ui.input(), null)
+    assert.ok(!ui.input(), "The editor should close after submitting")
     assert.equal(ui.requests.length, 0)
 
     await ui.publish({ ...initial, updatedAt: "2026-01-01T00:00:01.000Z" })
     await ui.open()
     await ui.submit("Save")
-    assert.equal(ui.input(), null)
+    assert.ok(!ui.input(), "The editor should close after submitting")
     assert.equal(ui.requests.length, 0)
     assert.match(ui.authorView.textContent!, /\(edited\)/)
+  })
+
+  test(route.path + " editor preserves LF, CRLF and CR line breaks after a change is undone", async t => {
+    reset()
+    const ui = await mountEditor(t, route)
+    for (const content of ["one\ntwo", "one\r\ntwo", "one\rtwo"]) {
+      await ui.publish({ ...initial, content, updatedAt: "2026-01-01T00:00:01.000Z" })
+      await ui.open()
+      assert.equal(ui.input()?.tagName, "TEXTAREA")
+      assert.equal(ui.input()?.value, "one\ntwo")
+      await ui.typeText("changed")
+      await ui.typeText("one\ntwo")
+      await ui.submit("Save")
+      assert.ok(!ui.input(), "The editor should close after submitting")
+      assert.equal(ui.requests.length, 0)
+      assert.match(ui.authorView.textContent!, /\(edited\)/)
+    }
+  })
+
+  test(route.path + " editor uses plain Enter to save, Shift+Enter for a newline, and respects IME composition", async t => {
+    reset()
+    const ui = await mountEditor(t, route)
+    await ui.open()
+    await ui.typeText("one")
+    assert.equal(await ui.enter({ shiftKey: true }), true)
+    await ui.typeText("one\ntwo")
+    await ui.enter({ isComposing: true })
+    await ui.enter({ keyCode: 229 })
+    assert.equal(ui.input()?.value, "one\ntwo")
+    assert.equal(ui.requests.length, 0)
+    await ui.submit("Enter")
+    assert.ok(!ui.input(), "The editor should close after submitting")
+    assert.deepEqual(ui.requests, [{ content: "one\ntwo", expectedUpdatedAt: createdAt }])
   })
 
   test(route.path + " editor publishes a real edit to both sessions and keeps failed drafts available", async t => {
@@ -185,7 +218,7 @@ for (const route of routes) {
     assert.equal(writes, 0)
 
     await ui.submit("Enter")
-    assert.equal(ui.input(), null)
+    assert.ok(!ui.input(), "The editor should close after submitting")
     assert.deepEqual(ui.requests, [{ content: "changed", expectedUpdatedAt: createdAt }, { content: "changed", expectedUpdatedAt: createdAt }])
     for (const view of [ui.authorView, ui.readerView]) {
       assert.match(view.textContent!, /changed.*\(edited\)/)
@@ -259,28 +292,56 @@ async function mountEditor(t: import("node:test").TestContext, route: Route) {
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT")
   })
   await act(() => render(initial))
-  const input = () => authorView.querySelector("input")
+  const input = () => authorView.querySelector("textarea") ?? authorView.querySelector("input")
+  const enter = (keys: { shiftKey?: boolean, isComposing?: boolean, keyCode?: number } = {}) => {
+    const node = input()!
+    const form = authorView.querySelector("form")!
+    const button = form.querySelector("button")!
+    const submit = () => {
+      const event = new window.Event("submit", { bubbles: true, cancelable: true })
+      Object.defineProperty(event, "submitter", { value: button })
+      form.dispatchEvent(event)
+    }
+    // LinkeDOM lacks requestSubmit and the implicit submit action of a single-line input.
+    form.requestSubmit = submit
+    if (!node.form) Object.defineProperty(node, "form", { value: form, configurable: true })
+    const trigger = new window.Event("keydown", { bubbles: true, cancelable: true })
+    for (const [key, value] of Object.entries({ key: "Enter", ...keys })) {
+      Object.defineProperty(trigger, key, { value })
+    }
+    const allowed = node.dispatchEvent(trigger)
+    if (allowed && node instanceof window.HTMLInputElement && !keys.shiftKey && !keys.isComposing) submit()
+    return allowed
+  }
   return {
     authorView, readerView, requests, input,
     fail: (status: number) => { failure = status },
     publish: (message: PublicChatMessage) => act(() => render(message)),
     open: () => act(() => authorView.querySelector('[data-tooltip="Edit"] svg')!.dispatchEvent(new window.Event("click", { bubbles: true }))),
+    enter: async (keys: Parameters<typeof enter>[0]) => {
+      let allowed = false
+      await act(async () => { allowed = enter(keys) })
+      return allowed
+    },
     typeText: (value: string) => act(() => {
       const node = input()!
-      // Browsers expose the default type as "text"; LinkeDOM returns null without an attribute.
-      node.type ||= "text"
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(node, value)
+      const prototype = node instanceof window.HTMLInputElement ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype
+      // Browsers expose the default input type as "text"; LinkeDOM returns null without an attribute.
+      if (node instanceof window.HTMLInputElement) node.type ||= "text"
+      Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(node, value)
       node.dispatchEvent(new window.Event("input", { bubbles: true }))
     }),
     submit: (source: "Save" | "Enter") => act(async () => {
+      if (source === "Enter") {
+        enter()
+        return
+      }
       const form = authorView.querySelector("form")!
       const button = form.querySelector("button")!
       assert.equal(button.textContent, "Save")
-      const trigger = new window.Event(source === "Save" ? "click" : "keydown", { bubbles: true, cancelable: true })
-      if (source === "Enter") Object.defineProperty(trigger, "key", { value: "Enter" })
-      const control = source === "Save" ? button : input()!
-      // LinkeDOM does not implement native form submission for button clicks or Enter.
-      if (control.dispatchEvent(trigger)) {
+      const trigger = new window.Event("click", { bubbles: true, cancelable: true })
+      // LinkeDOM does not implement native form submission for button clicks.
+      if (button.dispatchEvent(trigger)) {
         const submit = new window.Event("submit", { bubbles: true, cancelable: true })
         Object.defineProperty(submit, "submitter", { value: button })
         form.dispatchEvent(submit)

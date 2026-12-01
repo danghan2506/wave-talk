@@ -1,5 +1,5 @@
 import type { Member } from "@/generated/prisma/client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import UserAvatar from "../user-avatar";
 import ActionTooltip from "../action-tooltip";
 import { Edit, FileIcon, ShieldUser, Trash, User, UserStar } from "lucide-react";
@@ -9,7 +9,7 @@ import { ContentFormData, contentFormSchema } from "@/validation/form-schema"
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form";
-import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
 import { Button } from "../ui/button";
 import qs from "query-string"
 import axios from "axios";
@@ -50,7 +50,7 @@ const ChatItem = ({
   socketUrl,
   socketQuery,
 }: ChatItemProps) => {
-  const [editSnapshot, setEditSnapshot] = useState<{ content: string; updatedAt: string } | null>(null);
+  const [editSnapshot, setEditSnapshot] = useState<{ content: string; initialDraft: string; updatedAt: string } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const isEditing = editSnapshot !== null;
   const {onOpen} = useModal()
@@ -79,15 +79,17 @@ const ChatItem = ({
   }, [isEditing, isLoading]);
 
   const startEditing = () => {
-    contentForm.reset({ content });
+    // Textarea values normalize CRLF and CR to LF, including after a user undoes a change.
+    const initialDraft = content.replace(/\r\n?/g, "\n");
+    contentForm.reset({ content: initialDraft });
     setEditError(null);
-    setEditSnapshot({ content, updatedAt });
+    setEditSnapshot({ content, initialDraft, updatedAt });
   };
 
   const submitEdit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editSnapshot || isLoading) return;
-    if (contentForm.getValues("content") === editSnapshot.content) {
+    if (contentForm.getValues("content") === editSnapshot.initialDraft) {
       setEditSnapshot(null);
       return;
     }
@@ -109,6 +111,14 @@ const ChatItem = ({
           : "Could not save your edit. Try again.");
       }
     })(event);
+  };
+
+  const handleEditKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey) return;
+    // Some browsers report keyCode 229 when composition is ending.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
   };
 
   // Determine file type from content (filename) or URL
@@ -244,7 +254,7 @@ const ChatItem = ({
                         <FormItem className="flex-1">
                             <div className="relative w-full">
                                 <FormControl>
-                                    <Input aria-label="Edit message" autoFocus disabled={isLoading} className="p-2 bg-stone-200/90 dark:bg-stone-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-stone-200" placeholder="Edit message" {...field} />
+                                    <Textarea aria-label="Edit message" autoFocus rows={1} onKeyDown={handleEditKeyDown} disabled={isLoading} className="p-2 bg-stone-200/90 dark:bg-stone-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-stone-200" placeholder="Edit message" {...field} />
                                 </FormControl>
                             </div>
                             <FormMessage role="alert" />
@@ -253,7 +263,7 @@ const ChatItem = ({
                     <Button type="submit" disabled={isLoading} size="sm" variant="default">Save</Button>
                 </form>
                 {editError && <p role="alert" className="mt-1 text-sm text-destructive">{editError}</p>}
-                <span className="text-[10px] mt-1 text-stone-400">Press Esc to cancel, enter to save</span>
+                <span className="text-[10px] mt-1 text-stone-400">Esc to cancel, Enter to save, Shift+Enter for a new line</span>
             </Form>
           )}
         </div>
