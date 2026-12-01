@@ -1,6 +1,7 @@
 import { Channel, ChannelType, Member, MemberRole, Profile, Server } from "@/generated/prisma/client";
 import React from "react";
-import {Server as NetServer, Socket} from "net"
+import type { Socket } from "net"
+import type { Server as HttpServer } from "http"
 import { NextApiResponse } from "next";
 import {Server as SocketIOServer} from "socket.io"
 export type ServerWithMembersWithProfile = Server & {
@@ -35,7 +36,7 @@ export interface ServerMemberProps {
 }
 export type NextApiResponseServerIo = NextApiResponse & {
     socket: Socket & {
-        server : NetServer & {
+        server : HttpServer & {
             io: SocketIOServer
         }
     }

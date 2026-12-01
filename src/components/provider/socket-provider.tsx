@@ -1,42 +1,43 @@
 "use client"
-import {io as ClientIO} from "socket.io-client"
-import React, { createContext, useContext, useEffect, useState } from "react"
-type SocketContextType = {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    socket: any | null
-    isConnected: boolean
+import { useAuth } from "@clerk/nextjs"
+import { io, type Socket } from "socket.io-client"
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+
+const SocketContext = createContext<{ socket: Socket | null, isConnected: boolean }>({ socket: null, isConnected: false })
+export const useSocket = () => useContext(SocketContext)
+
+export function SocketProvider({ children }: { children: ReactNode }) {
+  const { userId, sessionId } = useAuth()
+  // A new Clerk identity gets its own socket, QueryClient, and mounted transcript.
+  return <SessionSocket key={JSON.stringify([userId, sessionId])} signedIn={Boolean(userId && sessionId)}>{children}</SessionSocket>
 }
-const SocketContext = createContext<SocketContextType>({
-    socket: null,
-    isConnected: false
-})
-export const useSocket = () => {
-    return useContext(SocketContext)
-}
-export const SocketProvider = ({children} : {children: React.ReactNode}) => {
-    const [socket, setSocket] = useState(null)
-    const [isConnected, setIsConnected] = useState(false)
-    useEffect(() => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const socketInstance = new (ClientIO as any)(process.env.NEXT_PUBLIC_SITE_URL!, {
-            path: "/api/socket/socket",
-            addTrailingSlash: false
-        })
-        socketInstance.on("connect", () => {
-            setIsConnected(true)
-        })
-        socketInstance.on("disconnect", () => {
-            setIsConnected(false)
-        })
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSocket(socketInstance)
-        return () => {
-            socketInstance.disconnect()
-        }
-    }, [])
-    return (
-    <SocketContext.Provider value={{socket, isConnected}}>
-        {children}
-    </SocketContext.Provider>
-) 
+
+function SessionSocket({ signedIn, children }: { signedIn: boolean, children: ReactNode }) {
+  const { getToken } = useAuth()
+  const [socket, setSocket] = useState<Socket | null>(null)
+  const [isConnected, setConnected] = useState(false)
+  useEffect(() => {
+    if (!signedIn) return
+    let active = true
+    const client = io(process.env.NEXT_PUBLIC_SITE_URL, {
+      path: "/api/socket/socket", addTrailingSlash: false, autoConnect: false,
+      auth: async callback => {
+        let token = null
+        try { token = await getToken({ skipCache: true }) } catch { /* HTTP polling continues. */ }
+        if (active) callback({ token })
+      },
+    })
+    client.on("connect", () => { setSocket(client); setConnected(true) })
+    client.on("disconnect", reason => {
+      setConnected(false)
+      if (active && reason === "io server disconnect") client.connect()
+    })
+    client.connect()
+    return () => {
+      active = false
+      client.off()
+      client.disconnect()
+    }
+  }, [getToken, signedIn])
+  return <SocketContext.Provider value={{ socket, isConnected }}>{children}</SocketContext.Provider>
 }

@@ -1,63 +1,35 @@
-import { DirectMessage } from "@/generated/prisma/client"
-import { fetchCurrentProfile } from "@/lib/current-profile"
-import { db } from "@/lib/db"
+import type { Prisma } from "@/generated/prisma/client"
 import { NextResponse } from "next/server"
+import { fetchCurrentProfile } from "@/lib/current-profile"
+import { findChatMember } from "@/lib/chat-access"
+import { chatMessageSelect, publicChatMessage } from "@/lib/chat-message"
+import { db } from "@/lib/db"
+
 const MESSAGE_BATCH = 10
-export async function GET(req: Request){
-    try {
-        const profile = await fetchCurrentProfile()
-        const {searchParams} = new URL(req.url)
-        const cursor = searchParams.get("cursor")
-        const conversationId = searchParams.get("conversationId")
-        if(!profile) return new NextResponse("Unauthorized", {status: 401})
-        if(!conversationId) return new NextResponse("Conversation ID is missing", {status: 400})
-        let messages: DirectMessage[] = []
-            if(cursor){
-                messages = await db.directMessage.findMany({
-                    take: MESSAGE_BATCH,
-                    skip: 1,
-                    cursor: {
-                        id: cursor
-                    },
-                    where: {
-                        conversationId
-                    },
-                    include: {
-                        member:{
-                            include: {
-                                profile: true
-                            }
-                        }
-                    },
-                    orderBy: {
-                        createdAt: "desc"
-                    }
-                })
-        }else{
-            messages = await db.directMessage.findMany({
-                take: MESSAGE_BATCH,
-                where: {
-                    conversationId
-                },
-                include: {
-                    member: {
-                        include: {
-                            profile: true
-                        }
-                    }
-                },
-                orderBy: {
-                    createdAt: "desc"
-                }
-            })
-        }
-        let nextCursor = null
-        if(messages.length === MESSAGE_BATCH){
-            nextCursor = messages[MESSAGE_BATCH - 1].id
-        }
-        return NextResponse.json({items: messages, nextCursor})
-    } catch (error) {
-        console.log("[DIRECT_MESSAGES_GET]", error)
-        return new NextResponse("Internal error", {status: 500})
-    }
+
+export async function GET(req: Request) {
+  try {
+    const profile = await fetchCurrentProfile()
+    if (!profile) return new NextResponse("Unauthorized", { status: 401 })
+    const { searchParams } = new URL(req.url)
+    const conversationId = searchParams.get("conversationId")
+    const cursor = searchParams.get("cursor")
+    if (!conversationId) return new NextResponse("Missing conversationId", { status: 400 })
+    const member = await findChatMember({ kind: "conversation", id: conversationId }, profile.id)
+    if (!member) return new NextResponse("Chat not found", { status: 404 })
+    const args = {
+      where: { conversationId }, select: chatMessageSelect, take: MESSAGE_BATCH,
+      cursor: cursor ? { id: cursor, conversationId } : undefined,
+      skip: cursor ? 1 : undefined,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    } satisfies Prisma.DirectMessageFindManyArgs
+    const rows = await db.directMessage.findMany<typeof db.directMessage, Prisma.DirectMessageFindManyArgs, typeof args>(args)
+    return NextResponse.json({
+      items: rows.map(publicChatMessage),
+      nextCursor: rows.length === MESSAGE_BATCH ? rows[MESSAGE_BATCH - 1].id : null,
+    })
+  } catch (error) {
+    console.error("[DIRECT-MESSAGES_GET]", error)
+    return new NextResponse("Internal error", { status: 500 })
+  }
 }

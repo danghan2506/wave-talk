@@ -1,4 +1,4 @@
-import { Profile, Member } from "@/generated/prisma/client";
+import type { Member } from "@/generated/prisma/client";
 import {  useEffect, useState } from "react";
 import UserAvatar from "../user-avatar";
 import ActionTooltip from "../action-tooltip";
@@ -15,12 +15,13 @@ import qs from "query-string"
 import axios from "axios";
 import { useModal } from "@/hooks/use-modal-store";
 import { useParams, useRouter } from "next/navigation";
+import { messagePermissions, type PublicChatMessage } from "@/lib/chat-message";
+
 interface ChatItemProps {
+  type: "channel" | "conversation";
   id: string;
   content: string;
-  member: Member & {
-    profile: Profile;
-  };
+  member: PublicChatMessage["member"];
   timestamps: string;
   fileUrl: string | null;
   deleted: boolean;
@@ -35,6 +36,7 @@ const roleIconMap = {
   ADMIN: <ShieldUser className="h-4 w-4 mr-2 text-rose-500" />,
 };
 const ChatItem = ({
+  type,
   id,
   content,
   member,
@@ -136,11 +138,9 @@ const ChatItem = ({
     fileUrl.includes("/image") ||
     (isUploadThingUrl && !isPdf) // UploadThing URLs default to image if not PDF
   );
-  const isAdmin = currentMember.role === "ADMIN";
-  const isModerator = currentMember.role === "MODERATOR";
-  const isOwner = currentMember.id === member.id;
-  const canDeleteMessage = !deleted && (isOwner || isModerator || isOwner);
-  const canEditMessage = !deleted && isOwner && !fileUrl;
+  const permission = messagePermissions(type, currentMember, member.id);
+  const canDeleteMessage = !deleted && permission.remove;
+  const canEditMessage = !deleted && permission.edit && !fileUrl;
 
   return (
     <div className="relative group flex items-center hover:bg-black/5 p-4 transition w-full">

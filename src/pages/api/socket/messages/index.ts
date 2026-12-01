@@ -1,64 +1,33 @@
-import { fetchCurrentProfilePages } from "@/lib/current-profile-pages";
-import { db } from "@/lib/db";
-import { NextApiResponseServerIo } from "@/types/types";
-import { NextApiRequest } from "next";
+import type { NextApiRequest } from "next"
+import type { NextApiResponseServerIo } from "@/types/types"
+import { fetchCurrentProfilePages } from "@/lib/current-profile-pages"
+import { db } from "@/lib/db"
+import { emitChatMessage, findChatMember } from "@/lib/chat-access"
+import { chatMessageSelect, publicChatMessage } from "@/lib/chat-message"
 
-export default async function handler(req: NextApiRequest, res: NextApiResponseServerIo){
-    if(req.method !== "POST"){
-        return res.status(405).json({error: "Method not allowed"})
+export default async function handler(req: NextApiRequest, res: NextApiResponseServerIo) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" })
+  try {
+    const profile = await fetchCurrentProfilePages(req)
+    if (!profile) return res.status(401).json({ error: "Unauthorized" })
+    const { channelId, serverId } = req.query
+    if (typeof channelId !== "string" || typeof serverId !== "string") {
+      return res.status(400).json({ error: "Missing chat identifier" })
     }
-    try {
-        const profile = await fetchCurrentProfilePages(req)
-        const {content, fileUrl} = req.body
-        const {serverId, channelId} = req.query
-        if(!profile) return res.status(401).json({error: "Unauthorized"})
-        if(!content) return res.status(401).json({error: "Unauthorized"})
-        if(!serverId || typeof serverId !== "string") return res.status(401).json({error: "Unauthorized"})
-        if(!channelId || typeof channelId !== "string") return res.status(401).json({error: "Unauthorized"})
-
-        // 1 query thay cho 3: kiểm tra user là member của server,
-        // channel thuộc server đó và lấy luôn member.id
-        const member = await db.member.findFirst({
-            where: {
-                serverId,
-                profileId: profile.id,
-                server: {
-                    channels: {
-                        some: {
-                            id: channelId
-                        }
-                    }
-                }
-            },
-            select: {
-                id: true
-            }
-        })
-        if(!member) {
-            return res.status(404).json("Member or channel not found!")
-        }
-
-        const message = await db.message.create({
-            data: {
-                content,
-                fileUrl,
-                channelId,
-                memberId: member.id
-            },
-            include: {
-                member: {
-                    include: {
-                        profile: true
-                    }
-                }
-            }
-        })
-        const channelKey = `chat:${channelId}:messages`
-        // Phát tin nhắn mới đến tất cả các client đã kết nối qua Socket.io
-        res?.socket?.server?.io.emit(channelKey, message)
-        return res.status(200).json(message)
-    } catch (error) {
-        console.log("[MESSAGES_POST]", error)
-        return res.status(500).json({error: "Internal error"})
-    }
+    const scope = { kind: "channel", id: channelId, serverId } as const
+    const member = await findChatMember(scope, profile.id)
+    if (!member) return res.status(404).json({ error: "Chat not found" })
+    const { content, fileUrl } = req.body ?? {}
+    if (typeof content !== "string" || !content) return res.status(400).json({ error: "Content missing" })
+    const row = await db.message.create({
+      data: { content, fileUrl, channelId, memberId: member.id },
+      select: chatMessageSelect,
+    })
+    const message = publicChatMessage(row)
+    await emitChatMessage(res.socket?.server?.io, scope, message, false)
+    return res.status(200).json(message)
+  } catch (error) {
+    console.error("[MESSAGES_POST]", error)
+    return res.status(500).json({ error: "Internal error" })
+  }
 }

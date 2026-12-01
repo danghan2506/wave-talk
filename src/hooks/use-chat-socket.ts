@@ -1,83 +1,34 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { useSocket } from "@/components/provider/socket-provider";
-import { Member, Message, Profile } from "@/generated/prisma/client";
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useSocket } from "@/components/provider/socket-provider"
+import type { ChatPage } from "./use-chat-query"
+import type { PublicChatMessage } from "@/lib/chat-message"
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query"
+import { useEffect } from "react"
 
-type ChatSocketProps = {
-    addKey: string;
-    updateKey: string;
-    queryKey: string
-}
-type MessageWithMemberWithProfile = Message & {
-    member: Member & {
-        profile: Profile
+type ChatSocketProps = { addKey: string, updateKey: string, queryKey: string }
+
+export function useChatSocket({ addKey, updateKey, queryKey }: ChatSocketProps) {
+  const { socket } = useSocket()
+  const client = useQueryClient()
+  useEffect(() => {
+    if (!socket) return
+    function update(message: PublicChatMessage) {
+      client.setQueryData<InfiniteData<ChatPage>>([queryKey], old => old && ({
+        ...old,
+        pages: old.pages.map(page => ({ ...page, items: page.items.map(item => item.id === message.id ? message : item) })),
+      }))
     }
-}
-export const useChatSocket = ({addKey, updateKey, queryKey} : ChatSocketProps) => {
-    const {socket} = useSocket()
-    const queryClient = useQueryClient()
-     useEffect(() => {
-    if (!socket) {
-      return;
-    }
-    //  Nhận tin nhắn được cập nhật
-    socket.on(updateKey, (message: MessageWithMemberWithProfile) => {
-      queryClient.setQueryData([queryKey], (oldData: any) => {
-        if (!oldData || !oldData.pages || oldData.pages.length === 0) {
-          return oldData;
-        }
-
-        const newData = oldData.pages.map((page: any) => {
-          return {
-            ...page,
-            items: page.items.map((item: MessageWithMemberWithProfile) => {
-              if (item.id === message.id) {
-                return message;
-              }
-              return item;
-            })
-          }
-        });
-
-        return {
-          ...oldData,
-          pages: newData,
-        }
+    function add(message: PublicChatMessage) {
+      client.setQueryData<InfiniteData<ChatPage>>([queryKey], old => {
+        if (!old?.pages.length || old.pages.some(page => page.items.some(item => item.id === message.id))) return old
+        const [first, ...rest] = old.pages
+        return { ...old, pages: [{ ...first, items: [message, ...first.items] }, ...rest] }
       })
-    });
-
-    socket.on(addKey, (message: MessageWithMemberWithProfile) => {
-        // @typescipr-eslint/no-explicit-any
-      queryClient.setQueryData([queryKey], (oldData: any) => {
-        if (!oldData || !oldData.pages || oldData.pages.length === 0) {
-          return {
-            pages: [{
-              items: [message],
-            }]
-          }
-        }
-
-        const newData = [...oldData.pages];
-
-        newData[0] = {
-          ...newData[0],
-          items: [
-            message,
-            ...newData[0].items,
-          ]
-        };
-
-        return {
-          ...oldData,
-          pages: newData,
-        };
-      });
-    });
-
-    return () => {
-      socket.off(addKey);
-      socket.off(updateKey);
     }
-  }, [queryClient, addKey, queryKey, socket, updateKey]);
+    socket.on(addKey, add)
+    socket.on(updateKey, update)
+    return () => {
+      socket.off(addKey, add)
+      socket.off(updateKey, update)
+    }
+  }, [client, socket, queryKey, addKey, updateKey])
 }

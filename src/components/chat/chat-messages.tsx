@@ -1,5 +1,5 @@
 "use client";
-import type { Member, Profile, Message } from "@/generated/prisma/client";
+import type { Member } from "@/generated/prisma/client";
 import ChatWelcome from "./chat-welcome";
 import { useChatQuery } from "@/hooks/use-chat-query";
 import { ArrowDown, Loader2, ServerCrash } from "lucide-react";
@@ -28,11 +28,6 @@ interface ChatMessagesProps {
   type: "channel" | "conversation";
 }
 const DATE_FORMAT = "d MMM yyyy, HH:mm";
-type MessageWithMemberWithProfile = Message & {
-  member: Member & {
-    profile: Profile;
-  };
-};
 
 const ChatMessages = ({
   name,
@@ -104,7 +99,7 @@ const ChatMessages = ({
     );
   }
   // The API and socket cache store the newest messages first.
-  const messages: MessageWithMemberWithProfile[] = data?.pages.flatMap((page) => page.items).reverse() ?? [];
+  const messages = data?.pages.flatMap((page) => page.items).reverse() ?? [];
 
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={100}>
@@ -137,6 +132,7 @@ const ChatMessages = ({
             {messages.map((message) => (
               <MessageScrollerItem key={message.id} messageId={message.id}>
                 <ChatItem
+                  type={type}
                   id={message.id}
                   currentMember={member}
                   member={message.member}
