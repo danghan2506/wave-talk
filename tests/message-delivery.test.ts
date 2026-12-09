@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
-import { act, createElement } from "react"
+import { act, createElement, useEffect } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { parseHTML } from "linkedom"
 import type { PublicChatMessage } from "../src/lib/chat-message"
@@ -47,7 +47,7 @@ test("channel and DM delivery persist with a cold socket, replay a lost response
     const { GET } = modules("../src/app/api/" + path + "/route")
     const operation = { content: "committed before response was lost", clientMessageId: randomUUID() }
     const broadcasts: PublicChatMessage[] = []
-    async function send(body: typeof operation | { content: string }, cold = false) {
+    async function send(body: { content: string, fileUrl?: string, clientMessageId?: string }, cold = false) {
       return handler({ method: "POST", query: { [param]: room, serverId: server.id }, body }, {
         socket: { server: { io: cold ? undefined : { to: () => ({ emit: (_event: string, message: PublicChatMessage) => broadcasts.push(message) }) } } },
         status: (code: number) => ({ json: (message: PublicChatMessage) => ({ code, message }) }),
@@ -71,7 +71,10 @@ test("channel and DM delivery persist with a cold socket, replay a lost response
     assert.equal(first.code, 200)
     assert.deepEqual(retry, first)
     assert.deepEqual(broadcasts.map(message => message.id), [first.message.id])
-    assert.equal((await send({ content: "legacy attachment caller" })).code, 200)
+    const attachment = await send({ content: "fixture.pdf", fileUrl: "https://files.example.invalid/fixture.pdf" })
+    assert.equal(attachment.code, 200)
+    assert.equal(attachment.message.content, "fixture.pdf")
+    assert.equal(attachment.message.fileUrl, "https://files.example.invalid/fixture.pdf")
 
     const ids = Array.from({ length: 17 }, (_, i) => randomUUID() + "-" + i).sort().reverse()
     const tied = ids.map(id => ({ id, content: id, memberId: author.id, createdAt: new Date("2026-01-01T00:00:00Z") }))
@@ -371,4 +374,63 @@ test("transcript retries failed initial and older history requests", async t => 
   await act(() => client.refetchQueries({ queryKey: ["chat:room"], exact: true }))
   await act(() => new Promise(resolve => setTimeout(resolve, 20)))
   assert.match(document.querySelector("main")!.textContent!, /older history.*persisted.*newly delivered/)
+})
+
+test("catch-up stops at the loaded history boundary until fetching an older page", async t => {
+  const { window, document } = parseHTML("<main></main>")
+  Object.assign(globalThis, { window, document, IS_REACT_ACT_ENVIRONMENT: true })
+  const { createRoot } = modules("react-dom/client") as typeof import("react-dom/client")
+  const { useChatQuery } = modules("../src/hooks/use-chat-query") as typeof import("../src/hooks/use-chat-query")
+  const root = createRoot(document.querySelector("main")!)
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
+  t.after(async () => {
+    await act(() => root.unmount())
+    client.clear()
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) Reflect.deleteProperty(globalThis, key)
+  })
+  const queryKey = "chat:paged"
+  const makeRows = (high: number, low: number) => Array.from({ length: high - low + 1 }, (_, index) => {
+    const id = String(high - index).padStart(3, "0")
+    return { ...initial, id, content: id }
+  })
+  let rows = makeRows(100, 66)
+  let observedCursor: string | null = null
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    const cursor = new URL(path, "http://fixture.invalid").searchParams.get("cursor")
+    observedCursor = cursor
+    const offset = cursor ? rows.findIndex(row => row.id === cursor) + 1 : 0
+    const items = rows.slice(offset, offset + 10)
+    return Response.json({ items, nextCursor: offset + 10 < rows.length ? items.at(-1)!.id : null })
+  })
+  let fetchNextPage!: ReturnType<typeof useChatQuery>["fetchNextPage"]
+  function Transcript() {
+    const query = useChatQuery({ queryKey, apiUrl: "/api/messages", paramKey: "channelId", paramValue: "paged" })
+    useEffect(() => { fetchNextPage = query.fetchNextPage }, [query.fetchNextPage])
+    return null
+  }
+  type History = { pages: { items: PublicChatMessage[], nextCursor: string | null }[] }
+  const loaded = () => client.getQueryData<History>([queryKey])!.pages.flatMap(page => page.items.map(row => row.id))
+  const refresh = () => act(() => client.refetchQueries({ queryKey: [queryKey], exact: true }))
+  await act(() => root.render(createElement(QueryClientProvider, { client }, createElement(Transcript))))
+  await refresh()
+  assert.deepEqual(loaded(), makeRows(100, 91).map(row => row.id))
+  rows = makeRows(101, 66)
+  await refresh()
+  assert.deepEqual(loaded(), makeRows(101, 91).map(row => row.id))
+  rows = makeRows(121, 66)
+  await refresh()
+  assert.deepEqual(loaded(), makeRows(121, 91).map(row => row.id))
+  await act(() => fetchNextPage())
+  assert.equal(observedCursor, "091")
+  assert.deepEqual(loaded(), makeRows(121, 81).map(row => row.id))
+  rows = makeRows(122, 66)
+  await refresh()
+  assert.deepEqual(loaded(), makeRows(122, 81).map(row => row.id))
+  await act(() => fetchNextPage())
+  assert.equal(observedCursor, "081")
+  assert.deepEqual(loaded(), makeRows(122, 71).map(row => row.id))
+  await act(() => fetchNextPage())
+  assert.equal(observedCursor, "071")
+  assert.deepEqual(loaded(), makeRows(122, 66).map(row => row.id))
+  assert.equal(client.getQueryData<History>([queryKey])!.pages.at(-1)?.nextCursor, null)
 })

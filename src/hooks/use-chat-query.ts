@@ -43,6 +43,11 @@ export function useChatQuery({ queryKey, apiUrl, paramKey, paramValue }: ChatQue
         items.push(...older.items)
         nextCursor = older.nextCursor
       }
+      // The final fetch can contain older rows beyond the previous page boundary.
+      const firstUnloaded = items.findIndex(item => compareMessages(item, boundary) < 0)
+      if (firstUnloaded > 0) {
+        return { items: items.slice(0, firstUnloaded), nextCursor: items[firstUnloaded - 1].id }
+      }
       return { items, nextCursor }
     },
     getNextPageParam: lastPage => lastPage.nextCursor ?? undefined,
