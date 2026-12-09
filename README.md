@@ -148,27 +148,42 @@ npm run start
 
 ### Release checks
 
-Generate Prisma and Next.js types before running the checks. `DATABASE_URL` must be available to Prisma in `.env` or the shell.
+1. Start a disposable PostgreSQL instance listening on `127.0.0.1:55439` with `createdb` available on your PATH. From the repository root, use a PostgreSQL role that can create databases on that instance. The example uses `qa_owner`. Adjust the role in the URLs for your instance and add a URL-encoded password locally if required.
 
-```bash
-npx prisma generate
-npx next typegen
-npm test
-npx tsc --noEmit --incremental false
-npx prisma validate
-npm run lint
-npm run build
-```
+   ```powershell
+   $env:MESSAGE_DELIVERY_DATABASE_URL = 'postgresql://qa_owner@127.0.0.1:55439/wavetalk_message_delivery'
+   $env:MEMBERSHIP_LIFECYCLE_DATABASE_URL = 'postgresql://qa_owner@127.0.0.1:55439/wavetalk_membership_lifecycle'
+   $env:ATTACHMENT_AND_INPUT_DATABASE_URL = 'postgresql://qa_owner@127.0.0.1:55439/wavetalk_attachment_and_input'
 
-For the integration cases, use a disposable PostgreSQL instance on `127.0.0.1:55439` and export the connection strings in the shell before `npm test`. The tests check the host, port, and database name.
+   foreach ($fixtureUrl in @(
+       $env:MESSAGE_DELIVERY_DATABASE_URL
+       $env:MEMBERSHIP_LIFECYCLE_DATABASE_URL
+       $env:ATTACHMENT_AND_INPUT_DATABASE_URL
+   )) {
+       $fixture = [uri]$fixtureUrl
+       $databaseName = $fixture.AbsolutePath.TrimStart('/')
+       createdb --maintenance-db ($fixtureUrl -replace '/[^/]+$', '/postgres') $databaseName
+       if ($LASTEXITCODE -ne 0) { throw "Could not create $databaseName" }
 
-| Variable | Database name |
-| --- | --- |
-| `ATTACHMENT_AND_INPUT_DATABASE_URL` | `wavetalk_attachment_and_input` |
-| `MEMBERSHIP_LIFECYCLE_DATABASE_URL` | `wavetalk_membership_lifecycle` |
-| `MESSAGE_DELIVERY_DATABASE_URL` | `wavetalk_message_delivery` |
+       $env:DATABASE_URL = $fixtureUrl
+       npx prisma migrate deploy
+       if ($LASTEXITCODE -ne 0) { throw "Could not migrate $databaseName" }
+   }
+   ```
 
-Run `npx prisma migrate deploy` with `DATABASE_URL` set to each fixture database in turn. Without a fixture URL, its tests are skipped.
+2. In the same PowerShell session, with the test deployment settings from the configuration section available for the build, run the release checks. `DATABASE_URL` still points to a migrated local fixture.
+
+   ```powershell
+   npx prisma generate
+   npx next typegen
+   npm test
+   npx tsc --noEmit --incremental false
+   npx prisma validate
+   npm run lint
+   npm run build
+   ```
+
+   Release verification requires all checks to pass and `npm test` to report 0 skipped tests. A missing fixture URL skips its database suite, and each suite checks the host, port, and database name when enabled.
 
 ### Upgrade a populated database
 
