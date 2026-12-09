@@ -2,8 +2,13 @@
 import { ContentFormData, contentFormSchema } from "@/validation/form-schema"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
-import * as z from "zod"
+import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { cacheChatMessage } from "@/lib/chat-history"
+import type { PublicChatMessage } from "@/lib/chat-message"
+import { Button } from "@/components/ui/button"
 import axios from "axios"
+import { v4 as randomUUID } from "uuid"
 import qs from "query-string"
 import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form"
 import { Plus } from "lucide-react"
@@ -12,12 +17,17 @@ import { useModal } from "@/hooks/use-modal-store"
 import {EmojiPicker} from "@/components/emoji-picker"
 interface ChatInputProps {
     apiUrl: string
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    query: Record<string, any>
+    query: Record<string, string>
     name: string
     type: "conversation" | "channel"
 }
+type SendOperation = { content: string, clientMessageId: string }
+type FailedMessage = SendOperation & { retrying: boolean }
+
 const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
+  const client = useQueryClient()
+  const queryKey = `chat:${type === "channel" ? query.channelId : query.conversationId}`
+  const [failedMessages, setFailedMessages] = useState<FailedMessage[]>([])
   const {onOpen} = useModal()
   const contentForm = useForm<ContentFormData>({
     resolver :zodResolver(contentFormSchema),
@@ -25,27 +35,44 @@ const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
         content: "",
     }
   })
-  const onSubmit = async(values : z.infer<typeof contentFormSchema>) => {
-    // Xoá input ngay để người dùng có thể gõ tin tiếp, không phải chờ API
-    contentForm.reset()
-    try{
-      const url = qs.stringifyUrl({
-        url: apiUrl,
-        query
-      })
-      await axios.post(url, values)
+  const send = async (operation: SendOperation) => {
+    try {
+      const url = qs.stringifyUrl({ url: apiUrl, query })
+      const { data } = await axios.post<PublicChatMessage>(url, operation)
+      cacheChatMessage(client, queryKey, data, true)
+      setFailedMessages(messages => messages.filter(message => message.clientMessageId !== operation.clientMessageId))
+    } catch {
+      setFailedMessages(messages => [
+        ...messages.filter(message => message.clientMessageId !== operation.clientMessageId),
+        { ...operation, retrying: false },
+      ])
     }
-    catch(error){
-      console.log(error)
-      // Khôi phục nội dung nếu gửi lỗi và người dùng chưa gõ tin mới
-      if (!contentForm.getValues("content")) {
-        contentForm.setValue("content", values.content)
-      }
-    }
+  }
+  const onSubmit = ({ content }: ContentFormData) => {
+    const operation = { content, clientMessageId: randomUUID() }
+    contentForm.reset({ content: "" })
+    void send(operation)
+  }
+  const retry = ({ content, clientMessageId }: FailedMessage) => {
+    setFailedMessages(messages => messages.map(message =>
+      message.clientMessageId === clientMessageId ? { ...message, retrying: true } : message,
+    ))
+    void send({ content, clientMessageId })
   }
     return (
        <Form {...contentForm}>
       <form onSubmit={contentForm.handleSubmit(onSubmit)} className="px-4 py-4">
+        {failedMessages.map(message => (
+          <div key={message.clientMessageId} className="mx-4 mb-2 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+            <div className="min-w-0 text-sm">
+              <p role="status" className="text-destructive">{message.retrying ? "Retrying send…" : "Could not send message."}</p>
+              <p className="break-words whitespace-pre-wrap">{message.content}</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={message.retrying} onClick={() => retry(message)}>
+              Retry
+            </Button>
+          </div>
+        ))}
         <FormField
           control={contentForm.control}
           name="content"

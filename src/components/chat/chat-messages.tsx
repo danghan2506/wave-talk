@@ -4,6 +4,8 @@ import ChatWelcome from "./chat-welcome";
 import { useChatQuery } from "@/hooks/use-chat-query";
 import { ArrowDown, Loader2, ServerCrash } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheChatMessage } from "@/lib/chat-history";
 import ChatItem from "./chat-item";
 import { format } from "date-fns";
 import { useChatSocket } from "@/hooks/use-chat-socket";
@@ -40,6 +42,7 @@ const ChatMessages = ({
   paramValue,
   type,
 }: ChatMessagesProps) => {
+  const client = useQueryClient();
   const queryKey = `chat:${chatId}`;
   // Phải khớp với key server emit: `chat:${channelId/conversationId}:messages`
   const addKey = `chat:${chatId}:messages`;
@@ -55,6 +58,8 @@ const ChatMessages = ({
     isFetchNextPageError,
     isFetchingNextPage,
     status,
+    messages,
+    refetch,
   } = useChatQuery({
     queryKey,
     apiUrl,
@@ -93,13 +98,14 @@ const ChatMessages = ({
       <div className="flex flex-col flex-1 justify-center items-center">
         <ServerCrash className="h-7 w-7 text-stone-500 my-4" />
         <p className="text-xs text-stone-500 dark:text-stone-400">
-          Something went wrong.
+          Could not load messages.
         </p>
+        <Button type="button" variant="ghost" size="sm" disabled={isFetching} onClick={() => refetch()}>
+          Retry
+        </Button>
       </div>
     );
   }
-  // The API and socket cache store the newest messages first.
-  const messages = data?.pages.flatMap((page) => page.items).reverse() ?? [];
 
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={100}>
@@ -118,7 +124,7 @@ const ChatMessages = ({
                   disabled={isFetching}
                   onClick={() => fetchNextPage({ cancelRefetch: false })}
                 >
-                  Load previous messages
+                  {isFetchNextPageError ? "Retry loading previous messages" : "Load previous messages"}
                 </Button>
               )}
             </div>
@@ -142,6 +148,7 @@ const ChatMessages = ({
                   timestamps={format(new Date(message.createdAt), DATE_FORMAT)}
                   isUpdated={message.updatedAt !== message.createdAt}
                   updatedAt={message.updatedAt}
+                  onEditSaved={updated => cacheChatMessage(client, queryKey, updated, false)}
                   socketUrl={socketUrl}
                   socketQuery={socketQuery}
                 />

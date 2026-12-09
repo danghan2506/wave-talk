@@ -51,6 +51,7 @@ const ChannelIdPage = async ({ params }: channelIdProps) => {
         paramValue={channel.id}
       />
          <ChatInput
+        key={channel.id}
         name={channel.name}
         type="channel"
         apiUrl="/api/socket/messages"

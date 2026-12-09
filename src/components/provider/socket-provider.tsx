@@ -18,23 +18,53 @@ function SessionSocket({ signedIn, children }: { signedIn: boolean, children: Re
   const [isConnected, setConnected] = useState(false)
   useEffect(() => {
     if (!signedIn) return
-    let active = true
-    const client = io(process.env.NEXT_PUBLIC_SITE_URL, {
+    const controller = new AbortController()
+    const origin = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 1000
+    const client = io(origin, {
       path: "/api/socket/socket", addTrailingSlash: false, autoConnect: false,
       auth: async callback => {
         let token = null
         try { token = await getToken({ skipCache: true }) } catch { /* HTTP polling continues. */ }
-        if (active) callback({ token })
+        if (!controller.signal.aborted) callback({ token })
       },
     })
-    client.on("connect", () => { setSocket(client); setConnected(true) })
+    async function connect() {
+      timer = undefined
+      if (controller.signal.aborted || client.connected) return
+      try {
+        // Bootstrap uses a regular authenticated HTTP route before the first Engine.IO request.
+        const response = await fetch(new URL("/api/socket/bootstrap", origin), {
+          credentials: "include", cache: "no-store", redirect: "error", signal: controller.signal,
+        })
+        if (!response.ok) throw Error("Socket bootstrap failed")
+        if (!controller.signal.aborted) client.connect()
+      } catch {
+        queueRetry()
+      }
+    }
+    function queueRetry() {
+      if (controller.signal.aborted || timer) return
+      timer = setTimeout(() => { void connect() }, delay)
+      delay = Math.min(delay * 2, 15000)
+    }
+    client.on("connect", () => {
+      clearTimeout(timer)
+      timer = undefined
+      delay = 1000
+      setSocket(client)
+      setConnected(true)
+    })
     client.on("disconnect", reason => {
       setConnected(false)
-      if (active && reason === "io server disconnect") client.connect()
+      if (reason === "io server disconnect") void connect()
     })
-    client.connect()
+    client.on("connect_error", queueRetry)
+    void connect()
     return () => {
-      active = false
+      controller.abort()
+      clearTimeout(timer)
       client.off()
       client.disconnect()
     }

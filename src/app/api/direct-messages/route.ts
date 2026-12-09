@@ -18,15 +18,15 @@ export async function GET(req: Request) {
     const member = await findChatMember({ kind: "conversation", id: conversationId }, profile.id)
     if (!member) return new NextResponse("Chat not found", { status: 404 })
     const args = {
-      where: { conversationId }, select: chatMessageSelect, take: MESSAGE_BATCH,
+      where: { conversationId }, select: chatMessageSelect, take: MESSAGE_BATCH + 1,
       cursor: cursor ? { id: cursor, conversationId } : undefined,
       skip: cursor ? 1 : undefined,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     } satisfies Prisma.DirectMessageFindManyArgs
     const rows = await db.directMessage.findMany<typeof db.directMessage, Prisma.DirectMessageFindManyArgs, typeof args>(args)
     return NextResponse.json({
-      items: rows.map(publicChatMessage),
-      nextCursor: rows.length === MESSAGE_BATCH ? rows[MESSAGE_BATCH - 1].id : null,
+      items: rows.slice(0, MESSAGE_BATCH).map(publicChatMessage),
+      nextCursor: rows.length > MESSAGE_BATCH ? rows[MESSAGE_BATCH - 1].id : null,
     })
   } catch (error) {
     console.error("[DIRECT-MESSAGES_GET]", error)

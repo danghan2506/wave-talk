@@ -82,6 +82,7 @@ model Message {
   id String @id @default(uuid())
   content String @db.Text
   fileUrl String? @db.Text
+  clientMessageId String?
   memberId String
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
   channelId String
@@ -89,8 +90,9 @@ model Message {
   deleted Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  @@index([channelId])
+  @@index([channelId, createdAt, id])
   @@index([memberId])
+  @@unique([memberId, channelId, clientMessageId])
 }
 model Conversation {
   id String @id @default(uuid())
@@ -106,6 +108,7 @@ model DirectMessage {
   id String @id @default(uuid())
   content String @db.Text
   fileUrl String? @db.Text
+  clientMessageId String?
   memberId String
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
   conversationId String
@@ -114,5 +117,6 @@ model DirectMessage {
   updatedAt DateTime @updatedAt
   deleted Boolean @default(false)
   @@index([memberId])
-  @@index([conversationId])
+  @@index([conversationId, createdAt, id])
+  @@unique([memberId, conversationId, clientMessageId])
 }

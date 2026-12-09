@@ -29,6 +29,7 @@ interface ChatItemProps {
   isUpdated: boolean;
   updatedAt: PublicChatMessage["updatedAt"];
   socketUrl: string;
+  onEditSaved?: (message: PublicChatMessage) => void;
   socketQuery: Record<string, string>;
 }
 const roleIconMap = {
@@ -49,6 +50,7 @@ const ChatItem = ({
   updatedAt,
   socketUrl,
   socketQuery,
+  onEditSaved,
 }: ChatItemProps) => {
   const [editSnapshot, setEditSnapshot] = useState<{ content: string; initialDraft: string; updatedAt: string } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
@@ -103,7 +105,8 @@ const ChatItem = ({
     void contentForm.handleSubmit(async (values) => {
       try {
         const url = qs.stringifyUrl({ url: `${socketUrl}/${id}`, query: socketQuery });
-        await axios.patch(url, { content: values.content, expectedUpdatedAt: editSnapshot.updatedAt });
+        const { data } = await axios.patch<PublicChatMessage>(url, { content: values.content, expectedUpdatedAt: editSnapshot.updatedAt });
+        onEditSaved?.(data);
         setEditSnapshot(null);
       } catch (error) {
         setEditError(axios.isAxiosError(error) && error.response?.status === 409
