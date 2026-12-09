@@ -17,21 +17,26 @@ async function updateMember(req: Request, { params }: Params, remove: boolean) {
     if (!remove && !Object.values(MemberRole).includes(data.role!)) {
       return new NextResponse("Invalid role", { status: 400 })
     }
+    const activeOwner = {
+      profileId: profile.id,
+      members: { some: { profileId: profile.id, leftAt: null } },
+    }
     const updated = await db.member.updateMany({
       where: {
         id: memberId, serverId, leftAt: null,
         profileId: { not: profile.id },
-        server: { profileId: profile.id },
+        server: activeOwner,
       },
       data,
     })
     if (!updated.count) return new NextResponse("Membership unavailable", { status: 404 })
     const server = await db.server.findUnique({
-      where: { id: serverId, profileId: profile.id },
+      where: { id: serverId, ...activeOwner },
       include: {
         members: { where: { leftAt: null }, include: { profile: true }, orderBy: { role: "asc" } },
       },
     })
+    if (!server) return new NextResponse("Membership unavailable", { status: 404 })
     return NextResponse.json(server)
   } catch (error) {
     console.error("[SERVER_MEMBER]", error)

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 
 const member = { select: { id: true, leftAt: true, profile: { select: { name: true, imageUrl: true } } } } as const
@@ -10,21 +11,23 @@ export async function getOrCreateConversation(viewerId: string, peerId: string) 
   const existing = await db.conversation.findUnique({ where, include: members })
   if (existing || viewerId === peerId) return existing
 
-  // Previously opened threads remain readable when a peer leaves.
-  const participants = await db.member.findMany({
-    where: { id: { in: [viewerId, peerId] }, leftAt: null },
-    select: { serverId: true },
-  })
-  if (participants.length !== 2 || participants[0].serverId !== participants[1].serverId) return null
-
-  // Keep the upsert flat so Prisma can use PostgreSQL ON CONFLICT on this pair.
-  const { id } = await db.conversation.upsert({
-    where,
-    create: pair,
-    update: { memberOneId },
-    select: { id: true },
-  })
-  return db.conversation.findUnique({ where: { id }, include: members })
+  // Shared locks let concurrent opens proceed together and order creation against leave or kick.
+  await db.$executeRaw`
+    WITH participants AS MATERIALIZED (
+      SELECT id, "serverId", "leftAt" FROM "Member"
+      WHERE id IN (${memberOneId}, ${memberTwoId})
+      ORDER BY id COLLATE "C" FOR SHARE
+    )
+    INSERT INTO "Conversation" (id, "memberOneId", "memberTwoId")
+    SELECT ${randomUUID()}, first_member.id, second_member.id
+    FROM participants first_member
+    JOIN participants second_member ON first_member."serverId" = second_member."serverId"
+    WHERE first_member.id = ${memberOneId} AND second_member.id = ${memberTwoId}
+      AND first_member."leftAt" IS NULL AND second_member."leftAt" IS NULL
+    ON CONFLICT ("memberOneId", "memberTwoId") DO NOTHING
+  `
+  // A concurrent open may have created a thread before the departure.
+  return db.conversation.findUnique({ where, include: members })
 }
 
 export async function resolveConversationId(id: string) {

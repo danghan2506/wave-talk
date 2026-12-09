@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { createRequire } from "node:module"
 import { AsyncLocalStorage } from "node:async_hooks"
+import { setTimeout as wait } from "node:timers/promises"
 import { NextRequest } from "next/server"
 import { TokenVerifier } from "livekit-server-sdk"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -53,7 +54,17 @@ test("membership-lifecycle with local PostgreSQL", { skip: !databaseUrl }, async
     const userId = activeUser.getStore()
     return userId ? db.profile.findUnique({ where: { userId } }) : null
   }
-  fixture("../src/lib/db", { db })
+  let afterMemberUpdate: (() => Promise<void>) | undefined
+  const routeDb = db.$extends({
+    query: { member: {
+      async updateMany({ args, query }) {
+        const result = await query(args)
+        if (result.count) await afterMemberUpdate?.()
+        return result
+      },
+    } },
+  })
+  fixture("../src/lib/db", { db: routeDb })
   fixture("../src/lib/current-profile", { fetchCurrentProfile: profile })
   fixture("../src/lib/current-profile-pages", { fetchCurrentProfilePages: profile })
   fixture("@clerk/nextjs/server", {
@@ -92,6 +103,103 @@ test("membership-lifecycle with local PostgreSQL", { skip: !databaseUrl }, async
     assert.equal(response.status, 200)
     inviteCode = (await response.json()).inviteCode
     assert.match(renderToStaticMarkup(await run(guestUserId, () => invite(server.inviteCode))), /invalid or has expired/i)
+  })
+
+  const membersRoute = modules("../src/app/api/members/[memberId]/route")
+  const memberRequest = (method: "PATCH" | "DELETE") => new Request(request.url + "?serverId=" + server.id, {
+    method, body: method === "PATCH" ? JSON.stringify({ role: "MODERATOR" }) : undefined,
+  })
+  const memberParams = () => ({ params: Promise.resolve({ memberId: guest!.id }) })
+  const setOwnerDeparture = async (leftAt: Date | null) => {
+    await db.member.update({ where: { id: admin.id }, data: { leftAt } })
+  }
+
+  await t.test("an inactive owner cannot change a role or kick a member", async () => {
+    assert.ok(guest)
+    await setOwnerDeparture(new Date())
+    try {
+      const statuses = []
+      for (const method of ["PATCH", "DELETE"] as const) {
+        const response = await run(owner.userId, () => membersRoute[method](memberRequest(method), memberParams()))
+        statuses.push(response.status)
+      }
+      assert.deepEqual(statuses, [404, 404])
+      const member = await db.member.findUniqueOrThrow({ where: { id: guest.id } })
+      assert.equal(member.role, "GUEST")
+      assert.equal(member.leftAt, null)
+    } finally {
+      await setOwnerDeparture(null)
+      await db.member.update({ where: { id: guest.id }, data: { role: "GUEST", leftAt: null } })
+    }
+  })
+
+  await t.test("member management withholds the roster when the owner becomes inactive before the read", async () => {
+    assert.ok(guest)
+    afterMemberUpdate = () => setOwnerDeparture(new Date())
+    try {
+      const response = await run(owner.userId, () => membersRoute.PATCH(memberRequest("PATCH"), memberParams()))
+      assert.equal(response.status, 404)
+      assert.equal(await response.text(), "Membership unavailable")
+    } finally {
+      afterMemberUpdate = undefined
+      await setOwnerDeparture(null)
+      await db.member.update({ where: { id: guest.id }, data: { role: "GUEST" } })
+    }
+  })
+
+  await t.test("DM creation waits for an in-flight departure, then refuses to create a thread", async () => {
+    assert.ok(guest)
+    const guestId = guest.id
+    const getOrCreate = modules("../src/lib/conversation").getOrCreateConversation
+    const [memberOneId, memberTwoId] = [admin.id, guestId].sort()
+    const where = { memberOneId_memberTwoId: { memberOneId, memberTwoId } }
+
+    let releaseDeparture = () => {}
+    const allowDepartureCommit = new Promise<void>(resolve => { releaseDeparture = resolve })
+    let markLocked: (pid: number) => void = () => {}
+    let markFailure: (error: unknown) => void = () => {}
+    const locked = new Promise<number>((resolve, reject) => {
+      markLocked = resolve
+      markFailure = reject
+    })
+    const departing = db.$transaction(async tx => {
+      const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+      await tx.member.update({ where: { id: guestId }, data: { leftAt: new Date() } })
+      markLocked(pid)
+      await allowDepartureCommit
+    }, { timeout: 15_000 })
+    void departing.catch(markFailure)
+    const departurePid = await locked
+    let finishedOpening = false
+    const opening = getOrCreate(admin.id, guestId) as Promise<unknown>
+    void opening.then(() => { finishedOpening = true }, () => { finishedOpening = true })
+    let waitedForDeparture = false
+    try {
+      const deadline = Date.now() + 5000
+      while (!finishedOpening && Date.now() < deadline) {
+        const [{ waiting }] = await db.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (
+            SELECT FROM pg_stat_activity WHERE ${departurePid}::int = ANY(pg_blocking_pids(pid))
+          ) AS waiting
+        `
+        if (waiting) {
+          waitedForDeparture = true
+          break
+        }
+        await wait(20)
+      }
+    } finally {
+      releaseDeparture()
+      await departing
+    }
+    try {
+      assert.equal(await opening, null)
+      assert.equal(waitedForDeparture, true)
+      assert.equal(await db.conversation.findUnique({ where }), null)
+    } finally {
+      await db.conversation.deleteMany({ where: { memberOneId, memberTwoId } })
+      await db.member.update({ where: { id: guestId }, data: { leftAt: null } })
+    }
   })
 
   await t.test("parallel opposite DM opens resolve one thread and both authors are retained after leave and kick", async () => {
