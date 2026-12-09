@@ -66,6 +66,15 @@ test("attachment-and-input routes enforce names in PostgreSQL, including simulta
     assert.equal((await editChannel(updates.id, "  ")).status, 400)
   })
 
+  await t.test("channel create and edit enforce the UTF-8 byte limit before writing", async () => {
+    const name = "🎵".repeat(64)
+    assert.equal((await createChannel(name + "a")).status, 400)
+    assert.equal((await createChannel(` ${name} `)).status, 200)
+    const channel = await find(name)
+    assert.equal((await editChannel(channel.id, name + "a")).status, 400)
+    assert.equal((await find(name)).id, channel.id)
+  })
+
   await t.test("simultaneous edits targeting the same normalized name produce one success and one conflict", async () => {
     assert.equal((await createChannel("first")).status, 200)
     assert.equal((await createChannel("second")).status, 200)
@@ -103,12 +112,12 @@ test("attachment-and-input routes enforce names in PostgreSQL, including simulta
       assert.equal(blankEdit.status, 400)
 
       const attachment = {
-        content: "extensionless", fileUrl: "https://example.ufs.sh/f/opaque", fileMime: "audio/mpeg",
+        content: "extensionless", fileUrl: "https://example.ufs.sh/f/opaque", fileMime: "Audio/Ogg; codecs=opus",
         clientMessageId: randomUUID(),
       }
       const first = await post(attachment)
       assert.equal(first.status, 200)
-      assert.equal(first.body.fileMime, attachment.fileMime)
+      assert.equal(first.body.fileMime, "audio/ogg")
       assert.deepEqual(await post(attachment), first)
       const query = new URLSearchParams(Object.entries(scope.query) as [string, string][])
       const history = await read(request("GET", scope.route + "?" + query, undefined))

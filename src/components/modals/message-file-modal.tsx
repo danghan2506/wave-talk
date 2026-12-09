@@ -25,6 +25,7 @@ const MessageFileModal = () => {
     defaultValues: { fileUrl: "", fileName: "" },
   })
   const isLoading = form.formState.isSubmitting
+  const mimeError = form.formState.errors.fileMime?.message
   const close = () => {
     operationId.current = null
     form.reset()
@@ -78,6 +79,7 @@ const MessageFileModal = () => {
                     }}
                   />
                   <FormMessage role="alert" />
+                  {mimeError && <p role="alert" className="text-sm text-destructive">{mimeError}</p>}
                 </FormItem>
               )} />
               {form.formState.errors.root?.message && (

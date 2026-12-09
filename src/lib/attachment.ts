@@ -17,12 +17,16 @@ const extensions = {
   Video: ["mp4", "webm", "mov", "m4v", "mkv", "avi"],
 } as const
 
+export function attachmentMediaType(value: string) {
+  return value.split(";", 1)[0].trim().toLowerCase()
+}
+
 export function describeAttachment(value: string, filename?: string, mime?: string | null) {
   const url = safeAttachmentUrl(value)
   const path = url ? new URL(url, "https://attachment.invalid").pathname : ""
   const extension = (input?: string) => input?.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
   const ext = extension(filename) ?? extension(path)
-  const type = mime?.split(";")[0].trim().toLowerCase()
+  const type = mime == null ? undefined : attachmentMediaType(mime)
   let kind = "File"
   if (type === "application/pdf") kind = "PDF"
   else if (type?.startsWith("image/")) kind = "Image"

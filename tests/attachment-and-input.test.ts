@@ -82,6 +82,14 @@ test("input rules reject blank trimmed names and messages and preserve text spac
   assert.equal(contentFormSchema.parse({ content: "  hi\nthere  " }).content, "  hi\nthere  ")
 })
 
+test("channel names use at most 256 UTF-8 bytes after trimming", () => {
+  const name = "🎵".repeat(64)
+  assert.equal(channelFormSchema.parse({ name: ` ${name} `, type: "AUDIO" }).name, name)
+  const tooLong = channelFormSchema.safeParse({ name: name + "a", type: "AUDIO" })
+  assert.equal(tooLong.success, false)
+  if (!tooLong.success) assert.deepEqual(tooLong.error.issues[0].path, ["name"])
+})
+
 test("chat message and channel actions have named, separate buttons", () => {
   const { document } = parseHTML(item("hello", null))
   assert.ok(document.querySelector('button[aria-label="Edit message"]'))
@@ -115,14 +123,17 @@ test("attachment modal reports failed upload/send and reuses its operation ID un
     onClientUploadComplete: (files: { ufsUrl: string, name: string, type: string }[]) => void,
   }) => createElement("div", {},
     createElement("button", { type: "button", id: "fail-upload", onClick: () => props.onUploadError(Error("offline")) }, "fail"),
+    createElement("button", { type: "button", id: "invalid-upload", onClick: () => props.onClientUploadComplete([
+      { ufsUrl: url, name: "archive", type: "not-a-media-type" },
+    ]) }, "invalid"),
     createElement("button", { type: "button", id: "upload", onClick: () => props.onClientUploadComplete([
-      { ufsUrl: url, name: "archive.zip", type: "application/zip" },
+      { ufsUrl: url, name: "recording", type: "Audio/Ogg; codecs=opus" },
     ]) }, "upload"),
   ))
   const MessageFileModal = modules("../src/components/modals/message-file-modal").default
   const client = new QueryClient()
   const receipt = {
-    id: "receipt", content: "archive.zip", fileUrl: url, fileMime: "application/zip",
+    id: "receipt", content: "recording", fileUrl: url, fileMime: "audio/ogg",
     deleted: false, createdAt: "2026-01-01", updatedAt: "2026-01-01", member: author,
   }
   const requests: { clientMessageId?: string, fileMime?: string }[] = []
@@ -150,14 +161,21 @@ test("attachment modal reports failed upload/send and reuses its operation ID un
   })
   await fire("#fail-upload", "click")
   assert.match(element.querySelector('[role="alert"]')?.textContent ?? "", /could not upload/i)
+  await fire("#invalid-upload", "click")
+  await fire("form", "submit")
+  const invalidMimeAlert = element.querySelector('[role="alert"]')?.textContent ?? ""
+  assert.equal(requests.length, 0)
+  await fire('[aria-label="Remove attachment"]', "click")
   await fire("#upload", "click")
   await fire("form", "submit")
+  assert.equal(requests.length, 1, "an upload with MIME parameters reaches the API")
+  assert.match(invalidMimeAlert, /invalid file type/i)
   assert.match(element.querySelector('[role="alert"]')?.textContent ?? "", /could not send/i)
   await fire("form", "submit")
   assert.equal(requests.length, 2)
   assert.match(requests[0].clientMessageId ?? "", /^[a-f0-9-]{36}$/)
   assert.deepEqual(requests[1], requests[0])
-  assert.equal(requests[0].fileMime, "application/zip")
+  assert.equal(requests[0].fileMime, "audio/ogg")
   assert.deepEqual(client.getQueryData(chatReceiptKey("chat:room")), [{ message: receipt, created: true }])
   assert.equal(element.querySelector("form"), null)
 })

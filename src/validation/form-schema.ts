@@ -1,9 +1,13 @@
 import { ChannelType } from "@/generated/prisma/enums"
-import { safeAttachmentUrl } from "@/lib/attachment"
+import { attachmentMediaType, safeAttachmentUrl } from "@/lib/attachment"
 import { z } from "zod"
 
 const attachmentUrl = z.string().refine(value => safeAttachmentUrl(value) !== null, "A valid file URL is required")
-const fileMime = z.string().max(255).regex(/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/, "Invalid file type")
+const fileMime = z.string().transform(attachmentMediaType).pipe(
+  z.string().max(255, "Invalid file type").regex(/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/, "Invalid file type"),
+)
+const channelNameMaxBytes = 256
+const utf8 = new TextEncoder()
 
 export const serverFormSchema = z.object({
   name: z.string().trim().min(1, "Server name is required"),
@@ -11,9 +15,9 @@ export const serverFormSchema = z.object({
 })
 
 export const channelFormSchema = z.object({
-  name: z.string().trim().min(1, "Channel name is required").refine(name => name.toLowerCase() !== "general", {
-    message: "Channel name 'general' is reserved",
-  }),
+  name: z.string().trim().min(1, "Channel name is required")
+    .refine(name => utf8.encode(name).length <= channelNameMaxBytes, `Channel name must be at most ${channelNameMaxBytes} UTF-8 bytes`)
+    .refine(name => name.toLowerCase() !== "general", "Channel name 'general' is reserved"),
   type: z.enum(ChannelType),
 })
 

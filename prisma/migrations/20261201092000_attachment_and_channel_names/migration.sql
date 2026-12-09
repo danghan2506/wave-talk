@@ -15,6 +15,9 @@ DECLARE
     duplicate RECORD;
     channel RECORD;
     suffix INTEGER;
+    ending TEXT;
+    base TEXT;
+    prefix TEXT;
     candidate TEXT;
 BEGIN
     -- Log the legacy collisions before changing any channel.
@@ -32,24 +35,31 @@ BEGIN
     -- Preserve the canonical system channel and otherwise retain the oldest name.
     FOR channel IN
         SELECT * FROM (
-            SELECT id, "serverId", type, channel_name_key(name) AS key,
+            SELECT id, name, "serverId", type, channel_name_key(name) AS key,
                 row_number() OVER (
                     PARTITION BY "serverId", type, channel_name_key(name)
                     ORDER BY (name = 'general') DESC, "createdAt", id COLLATE "C"
                 ) AS position
             FROM "Channel"
         ) AS ranked
-        WHERE position > 1 OR key = '' OR key = 'general'
-        ORDER BY "serverId", type, key, position
+        WHERE position > 1 OR key = '' OR key = 'general' OR octet_length(name) > 256 OR octet_length(key) > 1024
+        ORDER BY "serverId", type, key COLLATE "C", position
     LOOP
         IF channel.key = 'general' AND channel.type = 'TEXT' AND channel.position = 1 THEN
             UPDATE "Channel" SET name = 'general' WHERE id = channel.id;
             CONTINUE;
         END IF;
 
+        base := coalesce(nullif(channel.key, ''), 'channel');
         suffix := 2;
         LOOP
-            candidate := coalesce(nullif(channel.key, ''), 'channel') || '-' || suffix;
+            ending := '-' || suffix;
+            -- Reserve space for the suffix and cut on character boundaries.
+            prefix := left(base, 256 - octet_length(ending));
+            WHILE octet_length(prefix) + octet_length(ending) > 256 LOOP
+                prefix := left(prefix, -1);
+            END LOOP;
+            candidate := prefix || ending;
             EXIT WHEN NOT EXISTS (
                 SELECT 1 FROM "Channel"
                 WHERE "serverId" = channel."serverId" AND type = channel.type
@@ -60,6 +70,11 @@ BEGIN
         UPDATE "Channel" SET name = candidate WHERE id = channel.id;
     END LOOP;
 END $$;
+
+-- The application limits trimmed names to 256 UTF-8 bytes. Bound the indexed
+-- form separately to account for case mapping under the database collation.
+ALTER TABLE "Channel" ADD CONSTRAINT "Channel_name_bytes_check"
+    CHECK (octet_length(name) <= 256 AND octet_length(channel_name_key(name)) <= 1024);
 
 CREATE UNIQUE INDEX "Channel_serverId_type_normalized_name_key"
     ON "Channel" ("serverId", type, channel_name_key(name));
