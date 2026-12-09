@@ -82,7 +82,7 @@ erDiagram
 ## 🚀 Getting Started
 
 ### 📋 Prerequisites
-Make sure you have [Node.js](https://nodejs.org/) installed (v18.x or higher is recommended) alongside `npm`, `yarn`, `pnpm`, or `bun`.
+Use [Node.js](https://nodejs.org/) 22 LTS and npm to match the Docker image. Set up a PostgreSQL database for local development.
 
 ### ⚙️ Installation
 
@@ -94,25 +94,28 @@ Make sure you have [Node.js](https://nodejs.org/) installed (v18.x or higher is 
 
 2. **Install dependencies:**
    ```bash
-   npm install
+   npm ci
    ```
 
-3. **Configure Environment Variables:**
-   Copy the example environment template file and fill in your keys:
-   ```bash
-   cp .env.example .env
-   ```
-   Provide credentials for the following services:
-   - **Clerk Auth**: Keys from your Clerk Dashboard.
-   - **Neon Database**: A PostgreSQL connection string (`DATABASE_URL`).
-   - **Uploadthing**: Your API token for file uploads.
-   - **LiveKit Cloud**: API credentials and WebSocket URL for WebRTC rooms.
+3. **Configure environment variables in `.env`:**
 
-4. **Initialize Database Schema:**
-   Generate the Prisma Client types and sync your PostgreSQL database:
+   | Variable | Purpose |
+   | --- | --- |
+   | `DATABASE_URL` | PostgreSQL connection string for the app and Prisma CLI. |
+   | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk publishable key for the browser. |
+   | `CLERK_SECRET_KEY` | Matching Clerk server secret. |
+   | `UPLOADTHING_TOKEN` | UploadThing token for file uploads. |
+   | `NEXT_PUBLIC_LIVEKIT_URL` | Public LiveKit WebSocket URL, such as `wss://your-livekit-host`. |
+   | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | LiveKit server credentials for issuing room grants. |
+   | `NEXT_PUBLIC_SITE_URL` | Optional public app origin for Socket.IO. By default the browser uses its current origin. |
+
+   Keep `.env` local and supply server secrets through the deployment environment.
+
+4. **Initialize an empty development database:**
+   Generate the Prisma client and apply the checked-in migrations:
    ```bash
    npx prisma generate
-   npx prisma db push
+   npx prisma migrate deploy
    ```
 
 5. **Start the Development Server:**
@@ -135,7 +138,7 @@ For Docker builds, provide Clerk’s publishable key and the public LiveKit WebS
 ```bash
 docker build --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_... --build-arg NEXT_PUBLIC_LIVEKIT_URL=wss://your-livekit-host -t wave-talk .
 ```
-Configure both build arguments in your deployment platform. Set `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `CLERK_SECRET_KEY` as runtime secrets.
+Configure both build arguments in your deployment platform. Set `DATABASE_URL`, `CLERK_SECRET_KEY`, `UPLOADTHING_TOKEN`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` at runtime.
 
 ### Start the Server
 To run the built production server locally:
@@ -143,8 +146,32 @@ To run the built production server locally:
 npm run start
 ```
 
-### Linting
-To check and format the codebase:
+### Release checks
+
+Generate Prisma and Next.js types before running the checks. `DATABASE_URL` must be available to Prisma in `.env` or the shell.
+
 ```bash
+npx prisma generate
+npx next typegen
+npm test
+npx tsc --noEmit --incremental false
+npx prisma validate
 npm run lint
+npm run build
 ```
+
+For the integration cases, use a disposable PostgreSQL instance on `127.0.0.1:55439` and export the connection strings in the shell before `npm test`. The tests check the host, port, and database name.
+
+| Variable | Database name |
+| --- | --- |
+| `ATTACHMENT_AND_INPUT_DATABASE_URL` | `wavetalk_attachment_and_input` |
+| `MEMBERSHIP_LIFECYCLE_DATABASE_URL` | `wavetalk_membership_lifecycle` |
+| `MESSAGE_DELIVERY_DATABASE_URL` | `wavetalk_message_delivery` |
+
+Run `npx prisma migrate deploy` with `DATABASE_URL` set to each fixture database in turn. Without a fixture URL, its tests are skipped.
+
+### Upgrade a populated database
+
+Rehearse on an isolated restore of the target database. Verify member and conversation aliases, message history, attachments, and channel references before and after migration. Inventory duplicate or oversized channel names, which the migration can shorten or rename while keeping their IDs. For an older database with `Server.image` and only the initial migration recorded, verify the image values and migration ledger on the restore, then rehearse the guarded rename to `imageUrl` and mark `20251108154614_rename_image_to_image_url` as applied before deploying the remaining migrations. Take a backup and pause legacy writers during the database and code rollout because older leave and kick handlers delete membership records. Apply the database changes before starting the code that reads the new fields.
+
+Release acceptance requires a test deployment with Clerk, UploadThing, and LiveKit, including owner, Moderator, Guest, and outside accounts on desktop and mobile. Check invitation and rejoin, chat history and mutations, attachment upload, media permissions, and access after leave or kick. Verify the Docker build and container startup with the public configuration. A membership change immediately denies new LiveKit grants. A previously issued join token can remain usable for up to five minutes, and a connected participant can remain in the room and receive LiveKit refresh tokens. Confirm the required behavior in the deployment’s LiveKit environment before release. If an access-control change fails in deployment, use a forward fix or isolate the affected feature until access checks are verified.
