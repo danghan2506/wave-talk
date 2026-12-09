@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/message-scroller";
 interface ChatMessagesProps {
   name: string;
-  member: Member;
+  member: Pick<Member, "id" | "role">;
+  readOnly?: boolean;
   chatId: string;
   apiUrl: string;
   socketUrl: string;
@@ -34,6 +35,7 @@ const DATE_FORMAT = "d MMM yyyy, HH:mm";
 const ChatMessages = ({
   name,
   member,
+  readOnly = false,
   chatId,
   apiUrl,
   socketUrl,
@@ -141,6 +143,7 @@ const ChatMessages = ({
                   type={type}
                   id={message.id}
                   currentMember={member}
+                  readOnly={readOnly}
                   member={message.member}
                   content={message.content}
                   fileUrl={message.fileUrl}

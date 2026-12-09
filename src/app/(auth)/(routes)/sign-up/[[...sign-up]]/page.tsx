@@ -1,7 +1,10 @@
 import { SignUp } from '@clerk/nextjs'
 import Link from 'next/link'
+import { authDestination, inviteAuthPath, invitePath } from '@/lib/invite-path'
 
-const SignupPage = () => {
+const SignupPage = async ({ searchParams }: { searchParams: Promise<{ invite?: string | string[] }> }) => {
+  const invite = authDestination((await searchParams).invite)
+  const signInUrl = inviteAuthPath("sign-in", invite)
   return (
     <div className="w-full bg-white border border-slate-200 rounded-3xl p-8 sm:p-10 shadow-xl shadow-slate-100/40">
       <div className="flex flex-col space-y-1.5 mb-6 text-left">
@@ -14,8 +17,8 @@ const SignupPage = () => {
       </div>
 
       <SignUp
-        signInUrl="/sign-in"
-        forceRedirectUrl="/"
+        signInUrl={signInUrl}
+        forceRedirectUrl={invite ? invitePath(invite) : "/"}
         appearance={{
           layout: {
             socialButtonsPlacement: "bottom",
@@ -71,7 +74,7 @@ const SignupPage = () => {
         <p className="text-xs text-slate-500 font-medium">
           Already have an account?{' '}
           <Link 
-            href="/sign-in" 
+            href={signInUrl}
             className="font-semibold text-indigo-600 hover:text-indigo-700 transition-colors duration-200 cursor-pointer ml-1 relative group"
           >
             Sign in

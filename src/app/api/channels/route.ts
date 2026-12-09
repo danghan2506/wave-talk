@@ -18,6 +18,7 @@ export async function POST(req: Request) {
                     members: {
                         some: {
                             profileId: profile.id,
+                            leftAt: null,
                             role: {
                                 in: [MemberRole.ADMIN, MemberRole.MODERATOR]
                             }

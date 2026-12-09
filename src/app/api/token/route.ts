@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { AccessToken } from "livekit-server-sdk"
 import { fetchCurrentProfile } from "@/lib/current-profile"
 import { findChatMember } from "@/lib/chat-access"
+import { resolveConversationId } from "@/lib/conversation"
 import { db } from "@/lib/db"
 
 export const revalidate = 0
@@ -15,11 +16,12 @@ export async function GET(req: NextRequest) {
     const profile = await fetchCurrentProfile()
     if (!profile) return json({ error: "Unauthorized" }, 401)
 
-    const id = req.nextUrl.searchParams.get("room")
+    const requestedId = req.nextUrl.searchParams.get("room")
     const kind = req.nextUrl.searchParams.get("kind")
-    if (!id || (kind !== "channel" && kind !== "conversation")) {
+    if (!requestedId || (kind !== "channel" && kind !== "conversation")) {
       return json({ error: "Invalid room" }, 400)
     }
+    const id = kind === "conversation" ? await resolveConversationId(requestedId) : requestedId
     let serverId: string | undefined
     if (kind === "channel") {
       const channel = await db.channel.findUnique({ where: { id }, select: { type: true, serverId: true } })
@@ -28,7 +30,7 @@ export async function GET(req: NextRequest) {
       }
       serverId = channel.serverId
     }
-    const member = await findChatMember({ kind, id, serverId }, profile.id)
+    const member = await findChatMember({ kind, id, serverId }, profile.id, true)
     if (!member) return json({ error: "Room unavailable" }, 404)
 
     const key = process.env.LIVEKIT_API_KEY

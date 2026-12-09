@@ -1,75 +1,33 @@
-import { db } from "@/lib/db";
-import { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db"
 
-type ConversationWithMembers = Prisma.ConversationGetPayload<{
-  include: {
-    memberOne: { include: { profile: true } };
-    memberTwo: { include: { profile: true } };
-  };
-}>;
+const member = { select: { id: true, leftAt: true, profile: { select: { name: true, imageUrl: true } } } } as const
+const members = { memberOne: member, memberTwo: member } as const
 
-export const getOrCreateConversation = async (
-  memberOneId: string,
-  memberTwoId: string
-): Promise<ConversationWithMembers | null> => {
-  let conversation: ConversationWithMembers | null =
-    (await findConversation(memberOneId, memberTwoId)) ||
-    (await findConversation(memberTwoId, memberOneId));
-  
-  if (!conversation) {
-    conversation = await createNewConversation(memberOneId, memberTwoId);
-  }
-  
-  return conversation;
-};
+export async function getOrCreateConversation(viewerId: string, peerId: string) {
+  const [memberOneId, memberTwoId] = [viewerId, peerId].sort()
+  const pair = { memberOneId, memberTwoId }
+  const where = { memberOneId_memberTwoId: pair }
+  const existing = await db.conversation.findUnique({ where, include: members })
+  if (existing || viewerId === peerId) return existing
 
-const findConversation = async (
-  memberOneId: string,
-  memberTwoId: string
-): Promise<ConversationWithMembers | null> => {
-  return (await db.conversation.findFirst({
-    where: {
-      AND: [{ memberOneId }, { memberTwoId }],
-    },
-    include: {
-      memberOne: {
-        include: {
-          profile: true,
-        },
-      },
-      memberTwo: {
-        include: {
-          profile: true,
-        },
-      },
-    },
-  })) as ConversationWithMembers | null;
-};
+  // Previously opened threads remain readable when a peer leaves.
+  const participants = await db.member.findMany({
+    where: { id: { in: [viewerId, peerId] }, leftAt: null },
+    select: { serverId: true },
+  })
+  if (participants.length !== 2 || participants[0].serverId !== participants[1].serverId) return null
 
-const createNewConversation = async (
-  memberOneId: string,
-  memberTwoId: string
-): Promise<ConversationWithMembers | null> => {
-  try {
-    return (await db.conversation.create({
-      data: {
-        memberOneId,
-        memberTwoId,
-      },
-      include: {
-        memberOne: {
-          include: {
-            profile: true,
-          },
-        },
-        memberTwo: {
-          include: {
-            profile: true,
-          },
-        },
-      },
-    })) as ConversationWithMembers;
-  } catch (error) {
-    return null;
-  }
-};
+  // Keep the upsert flat so Prisma can use PostgreSQL ON CONFLICT on this pair.
+  const { id } = await db.conversation.upsert({
+    where,
+    create: pair,
+    update: { memberOneId },
+    select: { id: true },
+  })
+  return db.conversation.findUnique({ where: { id }, include: members })
+}
+
+export async function resolveConversationId(id: string) {
+  const alias = await db.conversationAlias.findUnique({ where: { id }, select: { conversationId: true } })
+  return alias?.conversationId ?? id
+}

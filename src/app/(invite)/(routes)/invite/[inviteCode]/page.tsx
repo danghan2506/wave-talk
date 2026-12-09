@@ -1,45 +1,28 @@
-import { fetchCurrentProfile } from '@/lib/current-profile'
-import { db } from '@/lib/db'
-import { redirect } from 'next/navigation'
-interface InviteCodeProps {
-    params: Promise<{
-      inviteCode: string
-    }>
-}
-const InviteCodePage = async ({params} : InviteCodeProps) => {
-  const {inviteCode} = await params
-  const profile = await fetchCurrentProfile()
-  if(!profile) return redirect("/sign-in")
-if(!inviteCode) return redirect("/")
-  // handler user already a member of that server
-  const existingServer = await db.server.findFirst({
-    where: {
-      inviteCode: inviteCode,
-      members: {
-        some: {
-          profileId: profile.id
-        }
-      }
-    }
-  })
-  if(existingServer) return redirect(`/servers/${existingServer.id}`)
-  // join the server
-  const joinServer = await db.server.update({
-    where: {
-      inviteCode: inviteCode,
-    },
-    data: {
-      members: {
-        create: [
-          {
-            profileId: profile.id
-          }
-        ]
-      }
-    }
-  })
-  if(joinServer) return redirect(`/servers/${joinServer.id}`)
-  return redirect("/")
+import Link from "next/link"
+import { redirect } from "next/navigation"
+import { db } from "@/lib/db"
+import { initialProfile } from "@/lib/initial-profile"
+import { inviteAuthPath, authDestination } from "@/lib/invite-path"
+import { joinWithInvite } from "@/lib/membership"
+
+function ExpiredInvite() {
+  return (
+    <main className="mx-auto max-w-md p-8 text-center">
+      <h1 className="text-xl font-semibold">Invite unavailable</h1>
+      <p className="mt-3">This invite link is invalid or has expired. Ask a server member for a new link.</p>
+      <Link className="mt-4 inline-block underline" href="/">Return home</Link>
+    </main>
+  )
 }
 
-export default InviteCodePage
+export default async function InviteCodePage({ params }: { params: Promise<{ inviteCode: string }> }) {
+  const inviteCode = authDestination((await params).inviteCode)
+  if (!inviteCode || !await db.server.findUnique({ where: { inviteCode }, select: { id: true } })) {
+    return <ExpiredInvite />
+  }
+
+  const profile = await initialProfile(inviteAuthPath("sign-in", inviteCode))
+  const server = await joinWithInvite(inviteCode, profile.id)
+  if (!server) return <ExpiredInvite />
+  return redirect(`/servers/${server.id}`)
+}

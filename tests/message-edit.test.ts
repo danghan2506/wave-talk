@@ -69,6 +69,7 @@ const table = {
   },
 }
 fixture("../src/lib/db", { db: {
+  conversationAlias: { findUnique: () => null },
   message: table, directMessage: table,
   member: { findFirst: () => profile === author.id ? author : profile === reader.id ? reader : null,
     findMany: () => [{ profileId: author.id }, { profileId: reader.id }] },

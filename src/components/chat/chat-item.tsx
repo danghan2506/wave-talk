@@ -25,7 +25,8 @@ interface ChatItemProps {
   timestamps: string;
   fileUrl: string | null;
   deleted: boolean;
-  currentMember: Member;
+  currentMember: Pick<Member, "id" | "role">;
+  readOnly?: boolean;
   isUpdated: boolean;
   updatedAt: PublicChatMessage["updatedAt"];
   socketUrl: string;
@@ -46,6 +47,7 @@ const ChatItem = ({
   fileUrl,
   deleted,
   currentMember,
+  readOnly = false,
   isUpdated,
   updatedAt,
   socketUrl,
@@ -167,8 +169,8 @@ const ChatItem = ({
     (isUploadThingUrl && !isPdf) // UploadThing URLs default to image if not PDF
   );
   const permission = messagePermissions(type, currentMember, member.id);
-  const canDeleteMessage = !deleted && permission.remove;
-  const canEditMessage = !deleted && permission.edit && !fileUrl;
+  const canDeleteMessage = !readOnly && !deleted && permission.remove;
+  const canEditMessage = !readOnly && !deleted && permission.edit && !fileUrl;
 
   return (
     <div className="relative group flex items-center hover:bg-black/5 p-4 transition w-full">

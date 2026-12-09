@@ -5,19 +5,23 @@ import type { PublicChatMessage } from "./chat-message"
 
 export type ChatScope = { kind: "channel" | "conversation", id: string, serverId?: string }
 
-export function chatReaderWhere(scope: ChatScope): Prisma.MemberWhereInput {
+export function chatReaderWhere(scope: ChatScope, requireActivePeer = false): Prisma.MemberWhereInput {
   if (scope.kind === "channel") {
-    return { serverId: scope.serverId, server: { channels: { some: { id: scope.id } } } }
+    return { leftAt: null, serverId: scope.serverId, server: { channels: { some: { id: scope.id } } } }
   }
-  return { OR: [
-    { conversationsInitiated: { some: { id: scope.id } } },
-    { conversationsReceived: { some: { id: scope.id } } },
-  ] }
+  const activePeer = requireActivePeer ? { leftAt: null } : undefined
+  return {
+    leftAt: null,
+    OR: [
+      { conversationsInitiated: { some: { id: scope.id, memberTwo: activePeer } } },
+      { conversationsReceived: { some: { id: scope.id, memberOne: activePeer } } },
+    ],
+  }
 }
 
-export function findChatMember(scope: ChatScope, profileId: string) {
+export function findChatMember(scope: ChatScope, profileId: string, requireActivePeer = false) {
   return db.member.findFirst({
-    where: { ...chatReaderWhere(scope), profileId },
+    where: { ...chatReaderWhere(scope, requireActivePeer), profileId },
     select: { id: true, role: true },
   })
 }
@@ -25,7 +29,7 @@ export function findChatMember(scope: ChatScope, profileId: string) {
 export async function emitChatMessage(io: Server | undefined, scope: ChatScope, message: PublicChatMessage, updated: boolean) {
   if (!io) return
   try {
-    const readers = await db.member.findMany({ where: chatReaderWhere(scope), select: { profileId: true } })
+    const readers = await db.member.findMany({ where: chatReaderWhere(scope, true), select: { profileId: true } })
     const rooms = readers.map(reader => profileRoom(reader.profileId))
     if (rooms.length) io.to(rooms).emit(`chat:${scope.id}:messages${updated ? ":update" : ""}`, message)
   } catch (error) {

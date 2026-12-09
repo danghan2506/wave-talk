@@ -8,36 +8,49 @@ import { Check, Copy, RefreshCcw } from "lucide-react";
 import { useOrigin } from "@/hooks/use-origin";
 import { useState } from "react";
 import axios from "axios";
+import { useRouter } from "next/navigation";
 const InviteModal = () => {
   const {onOpen, isOpen, onClose, type, data } = useModal();
   const isModalOpen = isOpen && type === "invite";
-  const { server } = data;
+  const { server, canRotateInvite } = data;
   const origin = useOrigin();
-  const [copied, setCopied] = useState(false);
+  const router = useRouter();
+  const [copiedUrl, setCopiedUrl] = useState("");
+  const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const inviteUrl = `${origin}/invite/${server?.inviteCode}`;
-  const onCopy = () => {
-    navigator.clipboard.writeText(inviteUrl);
-    setCopied(true);
-    setTimeout(() => {
-      setCopied(false);
-    }, 1000);
+  const inviteUrl = server && origin ? `${origin}/invite/${server.inviteCode}` : "";
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setError("");
+      setCopiedUrl(inviteUrl);
+      setTimeout(() => setCopiedUrl(current => current === inviteUrl ? "" : current), 1000);
+    } catch {
+      setCopiedUrl("");
+      setError("Could not copy the link. Select and copy it manually.");
+    }
   };
   const onNewInviteLink = async () => {
+    if (!server || !canRotateInvite) return;
     try {
+        setError("");
         setIsLoading(true)
         const newInviteLink = await axios.patch(`/api/servers/${server?.id}/invite-code`)
-        onOpen("invite", {server: newInviteLink.data})
-    } catch (error) {
-        console.error(error)
+        const current = useModal.getState();
+        if (current.type === "invite" && current.data.server?.id === server.id) {
+          onOpen("invite", { server: newInviteLink.data, canRotateInvite });
+        }
+        router.refresh();
+    } catch {
+        setError("Could not generate a new invite link. Try again.");
     }
     finally{
         setIsLoading(false)
     }
   }
   return (
-    <Dialog open={isModalOpen} onOpenChange={onClose}>
-      <DialogContent className="bg-white text-black p-0 overvlow-hidden">
+    <Dialog open={isModalOpen} onOpenChange={open => { if (!open) { setCopiedUrl(""); setError(""); onClose(); } }}>
+      <DialogContent className="bg-white text-black p-0 overflow-hidden">
         <DialogHeader className="pt-8 px-6">
           <DialogTitle className="text-2xl text-center font-bold">
             Invite your friends
@@ -54,11 +67,12 @@ const InviteModal = () => {
               value={inviteUrl}
               readOnly
             ></Input>
-            <Button disabled={isLoading} size="icon" onClick={onCopy}>
-              {copied ? <Check /> : <Copy className="w-4 h-4" />}
+            <Button disabled={isLoading || !origin || !server} size="icon" onClick={onCopy} aria-label={copiedUrl && copiedUrl === inviteUrl ? "Link copied" : "Copy invite link"}>
+              {copiedUrl && copiedUrl === inviteUrl ? <Check /> : <Copy className="w-4 h-4" />}
             </Button>
           </div>
-          <Button
+          {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+          {canRotateInvite && <Button
             disabled={isLoading}
             variant="link"
             size="sm"
@@ -67,7 +81,7 @@ const InviteModal = () => {
           >
             Generate a new link
             <RefreshCcw className="w-4 h-4 ml-2" />
-          </Button>
+          </Button>}
         </div>
       </DialogContent>
     </Dialog>

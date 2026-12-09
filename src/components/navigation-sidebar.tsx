@@ -16,6 +16,7 @@ const NavigationSidebar = async () => {
       members: {
         some: {
           profileId: profile.id,
+          leftAt: null,
         },
       },
     },

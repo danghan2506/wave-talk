@@ -7,10 +7,7 @@ import { fetchCurrentProfile } from "@/lib/current-profile";
 import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
 interface channelIdProps {
-  params: {
-    serverId: string;
-    channelId: string;
-  };
+  params: Promise<{ serverId: string; channelId: string }>;
 }
 const ChannelIdPage = async ({ params }: channelIdProps) => {
   const profile = await fetchCurrentProfile();
@@ -26,7 +23,9 @@ const ChannelIdPage = async ({ params }: channelIdProps) => {
     where: {
       serverId: serverId,
       profileId: profile.id,
+      leftAt: null,
     },
+    select: { id: true, role: true },
   });
   if (!channel || !member) return redirect("/");
   return (

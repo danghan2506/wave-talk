@@ -22,9 +22,10 @@ fixture("@clerk/nextjs/server", {
   clerkMiddleware: (handler: unknown) => handler, createRouteMatcher,
 })
 fixture("../src/lib/db", { db: {
+  conversationAlias: { findUnique: () => null },
   profile: {
     findUnique: ({ where }: { where: { userId: string } }) => profiles.find(p => p.id === where.userId),
-    create: ({ data }: { data: { name: string } }) => data,
+    upsert: ({ create }: { create: { name: string } }) => create,
   },
   channel: { findUnique: ({ where }: { where: { id: string } }) => {
     const type = ({ voice: "AUDIO", video: "VIDEO", text: "TEXT" } as Record<string, string>)[where.id]

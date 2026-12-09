@@ -18,6 +18,7 @@ export async function DELETE(req: Request, {params}: {params: Promise<{channeld:
                 members: {
                     some: {
                         profileId: profile.id,
+                        leftAt: null,
                         role: {
                             in: [MemberRole.ADMIN, MemberRole.MODERATOR]
                         }
@@ -73,6 +74,7 @@ export async function PATCH(req: Request, {params}: {params: Promise<{channeld: 
                 members: {
                     some: {
                         profileId: profile.id,
+                        leftAt: null,
                         role: {
                             in: [MemberRole.ADMIN, MemberRole.MODERATOR]
                         }

@@ -40,6 +40,7 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
   const server = await db.server.findUnique({
     where: {
       id: serverId,
+      members: { some: { profileId: profile.id, leftAt: null } },
     },
     include: {
       channels: {
@@ -48,6 +49,7 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
         },
       },
       members: {
+        where: { leftAt: null },
         include: {
           profile: true,
         },
@@ -79,7 +81,7 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
   )?.role;
   return (
     <div className="flex flex-col h-full text-primary w-full dark:bg-[#2B2D31] bg-[#F2F3F5]">
-      <ServerHeader server={server} role={role} />
+      <ServerHeader server={server} role={role} isOwner={server.profileId === profile.id} />
       <ScrollArea className="flex-1 px-3">
         <div className="mt-2">
           <ServerSearch

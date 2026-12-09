@@ -1,6 +1,7 @@
 import type { NextApiRequest } from "next"
 import type { NextApiResponseServerIo } from "@/types/types"
 import { fetchCurrentProfilePages } from "@/lib/current-profile-pages"
+import { resolveConversationId } from "@/lib/conversation"
 import { db } from "@/lib/db"
 import { emitChatMessage, findChatMember } from "@/lib/chat-access"
 import { chatMessageSelect, messagePermissions, publicChatMessage } from "@/lib/chat-message"
@@ -10,12 +11,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponseS
   try {
     const profile = await fetchCurrentProfilePages(req)
     if (!profile) return res.status(401).json({ error: "Unauthorized" })
-    const { conversationId, directMessageId } = req.query
-    if (typeof conversationId !== "string" || typeof directMessageId !== "string") {
+    const { conversationId: requestedId, directMessageId } = req.query
+    if (typeof requestedId !== "string" || typeof directMessageId !== "string") {
       return res.status(400).json({ error: "Missing chat identifier" })
     }
+    const conversationId = await resolveConversationId(requestedId)
     const scope = { kind: "conversation", id: conversationId } as const
-    const member = await findChatMember(scope, profile.id)
+    const member = await findChatMember(scope, profile.id, true)
     if (!member) return res.status(404).json({ error: "Chat not found" })
     const where = { id: directMessageId, conversationId, deleted: false }
     const findMessage = () => db.directMessage.findFirst({ where, select: chatMessageSelect })

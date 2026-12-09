@@ -1,5 +1,4 @@
 import { Channel, ChannelType, Server } from "@/generated/prisma/client"
-import { StringifiableRecord } from "query-string"
 import {create} from "zustand"
 
 // Modal types including new imageViewer for lightbox
@@ -15,6 +14,7 @@ interface ModalStore {
 
 interface ModalData {
     server?: Server,
+    canRotateInvite?: boolean,
     channel?: Channel,
     channelType?: ChannelType,
     apiUrl?: string,

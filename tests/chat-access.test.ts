@@ -46,6 +46,7 @@ const table = {
   updateManyAndReturn: ({ data }: { data: { content: string, updatedAt: Date } }) => [{ ...row, ...data }],
 }
 replaceModule("../src/lib/db", { db: {
+  conversationAlias: { findUnique: () => null },
   profile: { findUnique: ({ where }: { where: { userId: string } }) => ({ id: where.userId }) },
   member: { findFirst: ({ where }: { where: Filter }) => matching(where)[0], findMany: ({ where }: { where: Filter }) => matching(where) },
   message: table, directMessage: table,

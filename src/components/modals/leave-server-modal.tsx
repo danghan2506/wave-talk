@@ -10,30 +10,34 @@ const LeaveServerModal = () => {
   const isModalOpen = isOpen && type === "leaveServer";
   const { server } = data;
   const router = useRouter()
+  const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false);
   const handleLeave = async () => {
+    if (!server) return
     try {
+        setError("")
         setIsLoading(true)
         await axios.patch(`/api/servers/${server?.id}/leave`)
         onClose()
         router.refresh()
         router.push("/")
-    } catch (error) {
-        console.error(error)
+    } catch {
+        setError("Could not leave the server. Try again.")
     }
     finally{
         setIsLoading(false)
     }
   }
   return (
-    <Dialog open={isModalOpen} onOpenChange={onClose}>
+    <Dialog open={isModalOpen} onOpenChange={(open) => { if (!open) { setError(""); onClose() } }}>
       <DialogContent className="bg-white text-black p-0 overvlow-hidden">
         <DialogHeader className="pt-8 px-6">
           <DialogTitle className="text-2xl text-center font-bold">
             Leave server
           </DialogTitle>
-          <DialogDescription className="text-center text-zinc-500">Are you sure want to leave <span className="font-semibold text-emerald-500">{server?.name}</span></DialogDescription>
+          <DialogDescription className="text-center text-zinc-500">Are you sure you want to leave <span className="font-semibold text-emerald-500">{server?.name}</span>? Your messages will stay in the server.</DialogDescription>
         </DialogHeader>
+        {error && <p role="alert" className="px-6 text-sm text-red-600">{error}</p>}
         <DialogFooter className="bg-zinc-300 px-6 py-4">
             <div className="flex items-center justify-between w-full">
                 <Button disabled={isLoading} onClick={() => onClose()} variant="ghost">Cancel</Button>

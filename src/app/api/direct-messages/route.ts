@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { fetchCurrentProfile } from "@/lib/current-profile"
 import { findChatMember } from "@/lib/chat-access"
 import { chatMessageSelect, publicChatMessage } from "@/lib/chat-message"
+import { resolveConversationId } from "@/lib/conversation"
 import { db } from "@/lib/db"
 
 const MESSAGE_BATCH = 10
@@ -12,9 +13,10 @@ export async function GET(req: Request) {
     const profile = await fetchCurrentProfile()
     if (!profile) return new NextResponse("Unauthorized", { status: 401 })
     const { searchParams } = new URL(req.url)
-    const conversationId = searchParams.get("conversationId")
+    const requestedId = searchParams.get("conversationId")
     const cursor = searchParams.get("cursor")
-    if (!conversationId) return new NextResponse("Missing conversationId", { status: 400 })
+    if (!requestedId) return new NextResponse("Missing conversationId", { status: 400 })
+    const conversationId = await resolveConversationId(requestedId)
     const member = await findChatMember({ kind: "conversation", id: conversationId }, profile.id)
     if (!member) return new NextResponse("Chat not found", { status: 404 })
     const args = {

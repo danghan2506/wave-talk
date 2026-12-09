@@ -36,7 +36,8 @@ test("channel and DM delivery persist with a cold socket, replay a lost response
   const author = await db.member.create({ data: { profileId: a.id, serverId: server.id } })
   const reader = await db.member.create({ data: { profileId: b.id, serverId: server.id } })
   const channel = await db.channel.create({ data: { name: "Fixture", profileId: a.id, serverId: server.id } })
-  const dm = await db.conversation.create({ data: { memberOneId: author.id, memberTwoId: reader.id } })
+  const [memberOneId, memberTwoId] = [author.id, reader.id].sort()
+  const dm = await db.conversation.create({ data: { memberOneId, memberTwoId } })
 
   fixture("../src/lib/db", { db })
   fixture("../src/lib/current-profile-pages", { fetchCurrentProfilePages: () => a })
