@@ -1,11 +1,5 @@
 import { Prisma } from "@/generated/prisma/client"
-import { z } from "zod"
-import { contentFormSchema } from "@/validation/form-schema"
-
-export const sendMessageSchema = contentFormSchema.extend({
-  fileUrl: z.string().nullish(),
-  clientMessageId: z.uuid().optional(),
-})
+export { sendMessageSchema } from "@/validation/form-schema"
 
 export async function createMessageOnce<Row>(
   clientMessageId: string | undefined,

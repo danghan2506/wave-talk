@@ -3,6 +3,7 @@ import type { NextApiResponseServerIo } from "@/types/types"
 import { fetchCurrentProfilePages } from "@/lib/current-profile-pages"
 import { resolveConversationId } from "@/lib/conversation"
 import { db } from "@/lib/db"
+import { contentFormSchema } from "@/validation/form-schema"
 import { emitChatMessage, findChatMember } from "@/lib/chat-access"
 import { chatMessageSelect, messagePermissions, publicChatMessage } from "@/lib/chat-message"
 
@@ -31,15 +32,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponseS
     if (deleting) {
       const row = await db.directMessage.update({
         where, select: chatMessageSelect,
-        data: { fileUrl: null, content: "This message has been deleted.", deleted: true },
+        data: { fileUrl: null, fileMime: null, content: "This message has been deleted.", deleted: true },
       })
       const message = publicChatMessage(row)
       await emitChatMessage(res.socket?.server?.io, scope, message, true)
       return res.status(200).json(message)
     }
 
-    const { content, expectedUpdatedAt } = req.body ?? {}
-    if (typeof content !== "string" || !content) return res.status(400).json({ error: "Content missing" })
+    const input = contentFormSchema.safeParse(req.body)
+    if (!input.success) return res.status(400).json({ error: input.error.issues[0].message })
+    const { content } = input.data
+    const { expectedUpdatedAt } = req.body
     if (content === existing.content) return res.status(200).json(publicChatMessage(existing))
     if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== existing.updatedAt.toISOString()) {
       return res.status(409).json({ error: "Message changed since editing began" })

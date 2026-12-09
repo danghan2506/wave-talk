@@ -10,7 +10,7 @@ import {
 } from "./ui/dropdown-menu";
 import { ChevronDown, LogOut, Settings, Trash, UserPlus, Users } from "lucide-react";
 import { useModal } from "@/hooks/use-modal-store";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 interface ServerHeaderProps {
   server: ServerWithMembersWithProfile;
   role?: MemberRole;
@@ -21,6 +21,12 @@ const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
   const isAdmin = role === MemberRole.ADMIN;
   const isModerator = isAdmin || role === MemberRole.MODERATOR;
   const {onOpen} = useModal()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const openingConfirmation = useRef(false)
+  const confirm = (action: "deleteServer" | "leaveServer") => {
+    openingConfirmation.current = true
+    onOpen(action, { server, returnFocusTo: trigger.current ?? undefined })
+  }
       const isMounted = useSyncExternalStore(
           () => () => {},
           () => true,      
@@ -30,12 +36,17 @@ const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="focus:outline-none" asChild>
-        <button className="w-full text-md font-semibold px-3 flex items-center h-12 border-neutral-200 dark:border-neutral-800 border-b-2 hover:bg-zinc-700/10 dark:hover:bg-zinc-700/50 transition">
+        <button ref={trigger} className="w-full text-md font-semibold px-3 flex items-center h-12 border-neutral-200 dark:border-neutral-800 border-b-2 hover:bg-zinc-700/10 dark:hover:bg-zinc-700/50 transition">
           {server?.name}
           <ChevronDown className="h-5 w-5 ml-auto" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 text-xs font-medium text-black dark:text-neutral-400 space-y-[2px]">
+      <DropdownMenuContent onCloseAutoFocus={event => {
+        if (openingConfirmation.current) {
+          event.preventDefault()
+          openingConfirmation.current = false
+        }
+      }} className="w-56 text-xs font-medium text-black dark:text-neutral-400 space-y-[2px]">
             {isModerator && (
                 <DropdownMenuItem onClick={() => onOpen("invite", {server, canRotateInvite: isOwner})} className="text-indigo-500 dark:text-indigo-400 px-3 py-2 text-sm curosr-pointer">
                     Invite People
@@ -65,13 +76,13 @@ const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
                 <DropdownMenuSeparator/>
             )}
             {isAdmin && (
-                <DropdownMenuItem onClick={() => onOpen("deleteServer", {server})} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
+                <DropdownMenuItem onSelect={() => confirm("deleteServer")} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
                     Delete Server
                 <Trash className="h-4 w-4 ml-auto"/>
                 </DropdownMenuItem>
             )}
             {!isOwner && (
-                <DropdownMenuItem onClick={() => onOpen("leaveServer", {server})} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
+                <DropdownMenuItem onSelect={() => confirm("leaveServer")} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
                     Leave Server
                 <LogOut className="h-4 w-4 ml-auto"/>
                 </DropdownMenuItem>

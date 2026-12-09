@@ -1,27 +1,24 @@
-import { Menu } from 'lucide-react'
-import React from 'react'
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
-import { Button } from './ui/button'
-import NavigationSidebar from './navigation-sidebar'
-import ServerSidebar from './server-sidebar'
+import { Menu } from "lucide-react"
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { Button } from "./ui/button"
+import NavigationSidebar from "./navigation-sidebar"
+import ServerSidebar from "./server-sidebar"
 
-const MobileToggle = ({serverId} : {serverId: string}) => {
-  return (
-    <Sheet>
-        <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className='md:hidden'>
-                <Menu/>
-            </Button>
-        </SheetTrigger>
-        <SheetContent side='left' className='p-0 flex gap-0'>
-            <div className='w-[72px]'>
-                <NavigationSidebar/>
-            </div>
-            <ServerSidebar serverId={serverId}/>
-        </SheetContent>
-    </Sheet>
-   
-  )
-}
+const MobileToggle = ({ serverId }: { serverId: string }) => (
+  <Sheet>
+    <SheetTrigger asChild>
+      <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation menu">
+        <Menu />
+      </Button>
+    </SheetTrigger>
+    <SheetContent side="left" className="flex gap-0 p-0" aria-describedby={undefined}>
+      <SheetTitle className="sr-only">Server navigation</SheetTitle>
+      <div className="w-[72px] shrink-0">
+        <NavigationSidebar />
+      </div>
+      <ServerSidebar serverId={serverId} />
+    </SheetContent>
+  </Sheet>
+)
 
 export default MobileToggle

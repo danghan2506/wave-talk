@@ -37,8 +37,8 @@ const EditServerModal = () => {
             router.refresh()
             onClose()
             serverForm.reset()
-        } catch (error) {
-            console.error(error)
+        } catch {
+            serverForm.setError("root", { message: "Could not save the server. Try again." })
         }
     }
     const handleClose = () => {
@@ -81,6 +81,9 @@ const EditServerModal = () => {
                         </FormItem>
                     )}/>
                     </div>
+                    {serverForm.formState.errors.root?.message && (
+                        <p role="alert" className="px-6 text-sm text-destructive">{serverForm.formState.errors.root.message}</p>
+                    )}
                     <DialogFooter className="bg-gra-100 px-6 py-4">
                         <Button variant={"default"} disabled={isLoading}>Save</Button>
                     </DialogFooter>

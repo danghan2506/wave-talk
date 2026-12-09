@@ -318,7 +318,7 @@ async function mountEditor(t: import("node:test").TestContext, route: Route) {
     authorView, readerView, requests, input,
     fail: (status: number) => { failure = status },
     publish: (message: PublicChatMessage) => act(() => render(message)),
-    open: () => act(() => authorView.querySelector('[data-tooltip="Edit"] svg')!.dispatchEvent(new window.Event("click", { bubbles: true }))),
+    open: () => act(() => authorView.querySelector('button[aria-label="Edit message"]')!.dispatchEvent(new window.Event("click", { bubbles: true }))),
     enter: async (keys: Parameters<typeof enter>[0]) => {
       let allowed = false
       await act(async () => { allowed = enter(keys) })

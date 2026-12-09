@@ -2,6 +2,7 @@
 
 import { Smile, Loader2 } from "lucide-react" // Import thêm Loader2 để làm icon loading
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Button } from "@/components/ui/button"
 import { useTheme } from "next-themes"
 import dynamic from "next/dynamic" // Import dynamic từ Next.js
 import { Theme } from "emoji-picker-react" // Chỉ import Enum Theme (nhẹ), không import cả bộ Picker
@@ -32,9 +33,9 @@ export const EmojiPicker = ({ onChange }: EmojiPickerProps) => {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Smile 
-          className="text-stone-500 dark:text-stone-400 hover:text-stone-600 dark:hover:text-zinc-300 transition cursor-pointer" 
-        />
+        <Button type="button" variant="ghost" size="icon" aria-label="Choose emoji">
+          <Smile />
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         side="top"

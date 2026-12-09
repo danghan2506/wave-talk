@@ -147,6 +147,7 @@ const ChatMessages = ({
                   member={message.member}
                   content={message.content}
                   fileUrl={message.fileUrl}
+                  fileMime={message.fileMime}
                   deleted={message.deleted}
                   timestamps={format(new Date(message.createdAt), DATE_FORMAT)}
                   isUpdated={message.updatedAt !== message.createdAt}

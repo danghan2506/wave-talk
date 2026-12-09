@@ -15,6 +15,7 @@ interface ModalStore {
 interface ModalData {
     server?: Server,
     canRotateInvite?: boolean,
+    returnFocusTo?: HTMLElement,
     channel?: Channel,
     channelType?: ChannelType,
     apiUrl?: string,

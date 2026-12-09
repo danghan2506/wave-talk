@@ -91,6 +91,7 @@ model Message {
   id String @id @default(uuid())
   content String @db.Text
   fileUrl String? @db.Text
+  fileMime String?
   clientMessageId String?
   memberId String
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
@@ -124,6 +125,7 @@ model DirectMessage {
   id String @id @default(uuid())
   content String @db.Text
   fileUrl String? @db.Text
+  fileMime String?
   clientMessageId String?
   memberId String
   member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)

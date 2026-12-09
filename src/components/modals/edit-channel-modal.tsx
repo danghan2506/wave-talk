@@ -21,7 +21,7 @@ import {
   FormMessage,
 } from "../ui/form";
 import axios from "axios";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useModal } from "@/hooks/use-modal-store";
 import { ChannelType } from "@/generated/prisma/enums";
 import {
@@ -85,7 +85,11 @@ const EditChannelModal = () => {
       onClose()
     }
     catch (error) {
-      console.error(error);
+      if (axios.isAxiosError(error) && error.response?.status === 409) {
+        channelForm.setError("name", { type: "server", message: "A channel with this name and type already exists" })
+      } else {
+        channelForm.setError("root", { message: "Could not save the channel. Try again." })
+      }
     }
   };
   const handleClose = () => {
@@ -94,7 +98,7 @@ const EditChannelModal = () => {
   };
   return (
     <Dialog open={isModalOpen} onOpenChange={handleClose}>
-      <DialogContent className="bg-white text-black p-0 overvlow-hidden">
+      <DialogContent returnFocusTo={data.returnFocusTo} className="gap-0 p-0" aria-describedby={undefined}>
         <DialogHeader className="pt-8 px-6">
           <DialogTitle className="text-2xl text-center font-bold">
             Edit Channel
@@ -111,18 +115,18 @@ const EditChannelModal = () => {
                 name="name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="uppercase text-xs font-bold text-neutral-500 dark:text-secondary/70">
+                    <FormLabel className="uppercase text-xs font-bold text-muted-foreground">
                       Channel name
                     </FormLabel>
                     <FormControl>
                       <Input
                         disabled={isLoading}
-                        className="bg-neutral-500/30 border-0 focus-visible:ring-0 text-black focus-visible:ring-offset-0"
+                        className="bg-muted"
                         placeholder="Enter channel name"
                         {...field}
                       />
                     </FormControl>
-                    <FormMessage />
+                    <FormMessage role="alert" />
                   </FormItem>
                 )}
               />
@@ -138,7 +142,7 @@ const EditChannelModal = () => {
                       value={field.value || ""}
                     >
                       <FormControl>
-                        <SelectTrigger className="w-auto bg-zinc-300/50 border-0 focus:ring-0 text-black ring-offset-0 focus:ring-offset-0 capitalize outline-none">
+                        <SelectTrigger className="w-auto capitalize">
                           <SelectValue placeholder="Select a channel type" />
                         </SelectTrigger>
                       </FormControl>
@@ -158,7 +162,10 @@ const EditChannelModal = () => {
                 )}
               />
             </div>
-            <DialogFooter className="bg-gra-100 px-6 py-4">
+            {channelForm.formState.errors.root?.message && (
+              <p role="alert" className="px-6 text-sm text-destructive">{channelForm.formState.errors.root.message}</p>
+            )}
+            <DialogFooter className="px-6 py-4">
               <Button type="submit" variant={"default"} disabled={isLoading}>
                 Save
               </Button>

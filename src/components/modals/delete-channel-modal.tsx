@@ -4,7 +4,7 @@ import { useModal } from "@/hooks/use-modal-store";
 import { useState } from "react";
 import axios from "axios";
 import { Button } from "../ui/button";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import qs from "query-string";
 const DeleteChannelModal= () => {
   const {isOpen, onClose, type, data } = useModal();
@@ -34,7 +34,7 @@ const DeleteChannelModal= () => {
   }
   return (
     <Dialog open={isModalOpen} onOpenChange={onClose}>
-      <DialogContent className="bg-white text-black p-0 overvlow-hidden">
+      <DialogContent returnFocusTo={data.returnFocusTo} className="gap-0 p-0">
         <DialogHeader className="pt-8 px-6">
           <DialogTitle className="text-2xl text-center font-bold">
             Delete Channel
@@ -42,7 +42,7 @@ const DeleteChannelModal= () => {
           <DialogDescription className="text-center text-zinc-500">Are you sure want to do this? <br/>
             <span className="font-semibold text-rose-500">#{channel?.name} will be removed permanently</span></DialogDescription>
         </DialogHeader>
-        <DialogFooter className="bg-zinc-300 px-6 py-4">
+        <DialogFooter className="bg-muted px-6 py-4">
             <div className="flex items-center justify-between w-full">
                 <Button disabled={isLoading} onClick={() => onClose()} variant="ghost">Cancel</Button>
                 <Button disabled={isLoading} onClick={() => handleDelete()} variant="default">Confirm</Button>

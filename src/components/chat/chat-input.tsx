@@ -11,7 +11,7 @@ import axios from "axios"
 import { v4 as randomUUID } from "uuid"
 import qs from "query-string"
 import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form"
-import { Plus } from "lucide-react"
+import { Plus, Send } from "lucide-react"
 import { Input } from "../ui/input"
 import { useModal } from "@/hooks/use-modal-store"
 import {EmojiPicker} from "@/components/emoji-picker"
@@ -78,31 +78,30 @@ const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
           name="content"
           render={({ field }) => (
             <FormItem>
-              <FormControl>
-                <div className="relative p-4 pb-6">
-                  <button
-                    type="button"
-                    onClick={() => onOpen("messageFile", {apiUrl, query})}
-                    className="absolute top-7 left-8 h-[24px] w-[24px] bg-stone-500 dark:bg-stone-400 hover:bg-stone-600 dark:hover:bg-stone-300 transition rounded-full p-1 flex items-center justify-center"
-                  >
-                    <Plus className="text-white dark:text-[#313338] h-4 w-4" />
-                  </button>
-        
-                  {/* Input field */}
+              <div className="flex min-w-0 items-center gap-1 rounded-md bg-muted p-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Add an attachment"
+                  onClick={event => onOpen("messageFile", { apiUrl, query, returnFocusTo: event.currentTarget })}
+                >
+                  <Plus />
+                </Button>
+                <FormControl>
                   <Input
-                    className="px-14 py-6 bg-stone-200/90 dark:bg-zinc-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-zinc-200"
-                    placeholder={`Message ${
-                      type === "conversation" ? name : "#" +`${name}`
-                    }`}
-                    {...field} // Đặt tất cả props từ useForm
+                    aria-label="Message"
+                    className="min-w-0 flex-1 border-0 bg-transparent shadow-none"
+                    placeholder={`Message ${type === "conversation" ? name : "#" + name}`}
+                    {...field}
                   />
-                  <div className="absolute top-7 right-8">
-                    <EmojiPicker onChange={(emoji: string) => field.onChange(`${field.value} ${emoji}`)}/>
-                  </div>
-                </div>
-              </FormControl>
-              {/* Hiển thị lỗi validation (nếu có) */}
-              <FormMessage className="pl-14" />
+                </FormControl>
+                <EmojiPicker onChange={emoji => field.onChange(`${field.value} ${emoji}`)} />
+                <Button type="submit" size="icon" aria-label="Send message">
+                  <Send />
+                </Button>
+              </div>
+              <FormMessage role="alert" />
             </FormItem>
           )}
         />

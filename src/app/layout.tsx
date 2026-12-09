@@ -48,9 +48,9 @@ export default function RootLayout({
             disableTransitionOnChange
           >
             <SocketProvider>
-              <ModalProvider />
               <QueryProvider>
-              {children}
+                <ModalProvider />
+                {children}
               </QueryProvider>
             </SocketProvider>
           </ThemeProvider>
