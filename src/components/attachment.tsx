@@ -13,18 +13,6 @@ export function Attachment({ value, filename, mime, onViewImage }: AttachmentPro
   const { url, name, kind } = describeAttachment(value, filename, mime)
   if (!url) return <p className="text-sm text-muted-foreground">Attachment unavailable</p>
 
-  const open = (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`Open attachment: ${name}`}
-      className="inline-flex min-h-9 shrink-0 items-center rounded px-2 text-sm font-medium underline focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      Open
-    </a>
-  )
-
   if (kind === "Image") {
     const preview = <Image fill alt={name} src={url} sizes="192px" className="object-contain" unoptimized />
     return (
@@ -43,19 +31,23 @@ export function Attachment({ value, filename, mime, onViewImage }: AttachmentPro
             {preview}
           </div>
         )}
-        {open}
       </div>
     )
   }
 
   return (
-    <div className="mt-2 flex w-full min-w-0 max-w-sm items-center gap-2 rounded-lg border bg-secondary/60 p-2 text-foreground">
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open attachment: ${name}`}
+      className="mt-2 flex w-full min-w-0 max-w-sm items-center gap-2 rounded-lg border bg-secondary/60 p-2 text-foreground hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <FileIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="wrap-anywhere text-sm font-medium">{name}</p>
         <p className="text-xs text-muted-foreground">{kind}</p>
       </div>
-      {open}
-    </div>
+    </a>
   )
 }

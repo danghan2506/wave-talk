@@ -141,7 +141,7 @@ test("loopback sockets reauthenticate on reconnect and route messages across con
   await new Promise<void>(resolve => http.once("listening", resolve))
   const address = http.address() as import("node:net").AddressInfo
   const clients = ["a1", "a2", "c1"].map(token => io("http://127.0.0.1:" + address.port, {
-    auth: { token }, path: "/api/socket/socket", addTrailingSlash: false, autoConnect: false, reconnection: false,
+    auth: { token }, path: "/socket.io", addTrailingSlash: false, autoConnect: false, reconnection: false,
   }))
   t.after(() => clients.forEach(client => client.close()))
   const received = clients.map(() => [] as string[])

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import axios from "axios"
 import { v4 as randomUUID } from "uuid"
 import qs from "query-string"
-import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form"
+import { Form, FormControl, FormField, FormItem } from "../ui/form"
 import { Plus, Send } from "lucide-react"
 import { Input } from "../ui/input"
 import { useModal } from "@/hooks/use-modal-store"
@@ -35,6 +35,7 @@ const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
         content: "",
     }
   })
+  const messageContent = contentForm.watch("content")
   const send = async (operation: SendOperation) => {
     try {
       const url = qs.stringifyUrl({ url: apiUrl, query })
@@ -97,11 +98,10 @@ const ChatInput = ({apiUrl, query, name, type} : ChatInputProps) => {
                   />
                 </FormControl>
                 <EmojiPicker onChange={emoji => field.onChange(`${field.value} ${emoji}`)} />
-                <Button type="submit" size="icon" aria-label="Send message">
+                <Button type="submit" size="icon" aria-label="Send message" disabled={!messageContent?.trim()}>
                   <Send />
                 </Button>
               </div>
-              <FormMessage role="alert" />
             </FormItem>
           )}
         />

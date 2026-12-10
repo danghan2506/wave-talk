@@ -110,7 +110,7 @@ const ChatMessages = ({
   }
 
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={100}>
+    <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={8}>
       <MessageScroller className="flex-1">
         <MessageScrollerViewport ref={viewportRef}>
           {/* Keep the loading row outside the transcript so its first message can anchor prepended history. */}

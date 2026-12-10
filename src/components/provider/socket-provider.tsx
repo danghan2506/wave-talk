@@ -1,5 +1,6 @@
 "use client"
 import { ModalStoreProvider } from "@/hooks/use-modal-store"
+import { SOCKET_PATH } from "@/lib/socket-path"
 import { useAuth } from "@clerk/nextjs"
 import { io, type Socket } from "socket.io-client"
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
@@ -24,7 +25,7 @@ function SessionSocket({ signedIn, children }: { signedIn: boolean, children: Re
     let timer: ReturnType<typeof setTimeout> | undefined
     let delay = 1000
     const client = io(origin, {
-      path: "/api/socket/socket", addTrailingSlash: false, autoConnect: false,
+      path: SOCKET_PATH, addTrailingSlash: false, autoConnect: false,
       auth: async callback => {
         let token = null
         try { token = await getToken({ skipCache: true }) } catch { /* HTTP polling continues. */ }
