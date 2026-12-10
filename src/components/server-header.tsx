@@ -70,7 +70,7 @@ const ServerHeader = ({ server, role }: ServerHeaderProps) => {
                 </DropdownMenuItem>
             )}
             {!isAdmin && (
-                <DropdownMenuItem onClick={() => onOpen("leaveServer")} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
+                <DropdownMenuItem onClick={() => onOpen("leaveServer", {server})} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
                     Leave Server
                 <LogOut className="h-4 w-4 ml-auto"/>
                 </DropdownMenuItem>
