@@ -15,6 +15,7 @@ export async function PATCH(_req: Request, { params }: { params: Promise<{ serve
         profileId: profile.id,
         members: { some: { profileId: profile.id, leftAt: null } },
       },
+      select: { id: true, name: true, inviteCode: true },
       data: { inviteCode: randomUUID() },
     })
     return NextResponse.json(server)

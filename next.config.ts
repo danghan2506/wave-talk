@@ -3,7 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   transpilePackages: ["@prisma/client"],
+  outputFileTracingRoot: process.cwd(),
   turbopack: {
+     root: process.cwd(),
      resolveAlias: {
       "@/*": "./src/*"
     }

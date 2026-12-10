@@ -10,7 +10,7 @@ import { useState } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 const InviteModal = () => {
-  const {onOpen, isOpen, onClose, type, data } = useModal();
+  const {replaceData, isOpen, onClose, type, data } = useModal();
   const isModalOpen = isOpen && type === "invite";
   const { server, canRotateInvite } = data;
   const origin = useOrigin();
@@ -36,10 +36,7 @@ const InviteModal = () => {
         setError("");
         setIsLoading(true)
         const newInviteLink = await axios.patch(`/api/servers/${server?.id}/invite-code`)
-        const current = useModal.getState();
-        if (current.type === "invite" && current.data.server?.id === server.id) {
-          onOpen("invite", { server: newInviteLink.data, canRotateInvite });
-        }
+        replaceData(data, { server: newInviteLink.data, canRotateInvite });
         router.refresh();
     } catch {
         setError("Could not generate a new invite link. Try again.");

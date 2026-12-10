@@ -1,4 +1,5 @@
 "use client"
+import { ModalStoreProvider } from "@/hooks/use-modal-store"
 import { useAuth } from "@clerk/nextjs"
 import { io, type Socket } from "socket.io-client"
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
@@ -69,5 +70,5 @@ function SessionSocket({ signedIn, children }: { signedIn: boolean, children: Re
       client.disconnect()
     }
   }, [getToken, signedIn])
-  return <SocketContext.Provider value={{ socket, isConnected }}>{children}</SocketContext.Provider>
+  return <SocketContext.Provider value={{ socket, isConnected }}><ModalStoreProvider>{children}</ModalStoreProvider></SocketContext.Provider>
 }

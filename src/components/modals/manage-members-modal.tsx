@@ -2,7 +2,6 @@
 import { Dialog, DialogHeader, DialogContent, DialogTitle, DialogDescription } from "../ui/dialog";
 import { useModal } from "@/hooks/use-modal-store";
 import { useState } from "react";
-import { ServerWithMembersWithProfile } from "@/types/types";
 import { ScrollArea } from "../ui/scroll-area";
 import UserAvatar from "../user-avatar";
 import { Check, Gavel, MoreVertical, Shield, ShieldQuestion, ShieldUser, User, UserStar } from "lucide-react";
@@ -21,9 +20,9 @@ const ManageMembersModal = () => {
     "ADMIN" : <ShieldUser className="h-4 w-4 ml-2 text-rose-700"/>
   }
   const router = useRouter()
-  const {onOpen, isOpen, onClose, type, data } = useModal();
+  const {replaceData, isOpen, onClose, type, data } = useModal();
   const isModalOpen = isOpen && type === "members";
-  const { server } = data as {server: ServerWithMembersWithProfile};
+  const { server } = data;
   const [loadingId, setLoadingId] = useState("");
   const onKickMember = async(memberId: string) => {
     try {
@@ -35,7 +34,7 @@ const ManageMembersModal = () => {
         }
       })
       const response = await axios.delete(url)
-      onOpen("members", {server: response.data})
+      replaceData(data, {server: response.data})
       router.refresh()
     } catch (error) {
       console.error(error)
@@ -54,7 +53,7 @@ const ManageMembersModal = () => {
         }
       })
       const response = await axios.patch(url, {role})
-      onOpen("members", {server: response.data})
+      replaceData(data, {server: response.data})
       router.refresh()
     } catch (error) {
       console.error(error)
@@ -86,7 +85,7 @@ const ManageMembersModal = () => {
                         {member.profile.email}
                     </p>
                 </div>
-                {server.profileId !== member.profileId && loadingId !==member.id && (
+                {!member.isOwner && loadingId !==member.id && (
                     <div className="ml-auto">
                       <DropdownMenu>
                         <DropdownMenuTrigger>

@@ -4,8 +4,14 @@ import type { Socket } from "net"
 import type { Server as HttpServer } from "http"
 import { NextApiResponse } from "next";
 import {Server as SocketIOServer} from "socket.io"
-export type ServerWithMembersWithProfile = Server & {
-    members: (Member & {profile: Profile})[]
+export type SidebarMember = Pick<Member, "id" | "role"> & {
+    profile: Pick<Profile, "name" | "imageUrl">
+}
+export type SidebarChannel = Pick<Channel, "id" | "name" | "type">
+export type ModalServer = Pick<Server, "id" | "name"> & {
+    imageUrl?: string
+    inviteCode?: string
+    members?: (SidebarMember & { isOwner: boolean, profile: { email: string } })[]
 }
 export interface ServerSearchProps {
     data: {
@@ -23,16 +29,16 @@ export interface ServerSectionProps {
     role?: string
     sectionType?: "channels" | "members"
     channelType?: ChannelType
-    server?: ServerWithMembersWithProfile
+    server?: ModalServer
 }
 export interface ServerChannelsProps {
-    channel: Channel
-    server: Server
+    channel: SidebarChannel
+    server: Pick<Server, "id" | "name">
     role?: MemberRole
 }
 export interface ServerMemberProps {
-    member: Member & {profile: Profile},
-    server: Server
+    member: SidebarMember
+    serverId: string
 }
 export type NextApiResponseServerIo = NextApiResponse & {
     socket: Socket & {

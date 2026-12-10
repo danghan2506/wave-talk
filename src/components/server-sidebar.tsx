@@ -1,5 +1,6 @@
 import { ChannelType, MemberRole } from "@/generated/prisma/enums";
 import { fetchCurrentProfile } from "@/lib/current-profile";
+import { findManagedServer } from "@/lib/managed-server";
 import { db } from "@/lib/db";
 import { redirect } from "next/navigation";
 import ServerHeader from "./server-header";
@@ -42,16 +43,19 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
       id: serverId,
       members: { some: { profileId: profile.id, leftAt: null } },
     },
-    include: {
+    select: {
+      id: true, name: true, profileId: true,
       channels: {
+        select: { id: true, name: true, type: true },
         orderBy: {
           createdAt: "asc",
         },
       },
       members: {
         where: { leftAt: null },
-        include: {
-          profile: true,
+        select: {
+          id: true, role: true, profileId: true,
+          profile: { select: { name: true, imageUrl: true } },
         },
         orderBy: {
           role: "asc",
@@ -71,17 +75,23 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
   const videoChannels = server?.channels.filter(
     (channel) => channel.type === ChannelType.VIDEO
   );
-  // members belongs to that server (except ourselve)
-  const members = server?.members.filter(
-    (member) => member.profileId !== profile.id
-  );
-  // members role
-  const role = server?.members.find(
-    (member) => member.profileId === profile.id
-  )?.role;
+  const viewer = server.members.find(member => member.profileId === profile.id);
+  if (!viewer) return redirect("/");
+  const members = server.members.filter(member => member.id !== viewer.id)
+    .map(({ id, role, profile }) => ({ id, role, profile }));
+  const role = viewer.role;
+  const isOwner = server.profileId === profile.id;
+  const summary = { id: server.id, name: server.name };
+  const managed = isOwner && role === MemberRole.ADMIN ? await findManagedServer(server.id, profile.id) : null;
+  const invite = role === MemberRole.GUEST ? null : await db.server.findUnique({
+    where: { id: server.id, members: { some: {
+      profileId: profile.id, leftAt: null, role: { in: [MemberRole.ADMIN, MemberRole.MODERATOR] },
+    } } },
+    select: { inviteCode: true },
+  });
   return (
     <div className="flex flex-col h-full min-w-0 text-primary w-full dark:bg-[#2B2D31] bg-[#F2F3F5]">
-      <ServerHeader server={server} role={role} isOwner={server.profileId === profile.id} />
+      <ServerHeader server={managed ?? summary} inviteCode={invite?.inviteCode} role={role} isOwner={isOwner} />
       <ScrollArea className="flex-1 px-3">
         <div className="mt-2">
           <ServerSearch
@@ -132,7 +142,7 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
             <ServerSection sectionType="channels" channelType={ChannelType.TEXT} role={role} label="Text Channels"/>
             <div className="space-y-[2px]">
             {textChannels.map((channel) => (
-              <ServerChannel key={channel.id} channel={channel} role={role} server={server}/>
+              <ServerChannel key={channel.id} channel={channel} role={role} server={summary}/>
             ))}
             </div>
           </div>
@@ -142,7 +152,7 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
             <ServerSection sectionType="channels" channelType={ChannelType.AUDIO} role={role} label="Voice Channels"/>
             <div className="space-y-[2px]">
             {audioChannels.map((channel) => (
-              <ServerChannel key={channel.id} channel={channel} role={role} server={server}/>
+              <ServerChannel key={channel.id} channel={channel} role={role} server={summary}/>
             ))}
             </div>
           </div>
@@ -152,17 +162,17 @@ const ServerSidebar = async ({ serverId }: ServerSidebarProps) => {
             <ServerSection sectionType="channels" channelType={ChannelType.VIDEO} role={role} label="Video Channels"/>
             <div className="space-y-[2px]">
             {videoChannels.map((channel) => (
-              <ServerChannel key={channel.id} channel={channel} role={role} server={server}/>
+              <ServerChannel key={channel.id} channel={channel} role={role} server={summary}/>
             ))}
             </div>
           </div>
         )}
         {members?.length > 0 && (
          <div className="mb-2">
-            <ServerSection sectionType="members" role={role} label="Members" server={server}/>
+            <ServerSection sectionType="members" role={role} label="Members" server={managed ?? undefined}/>
             <div className="space-y-[2px]">
             {members.map((member) => (
-              <ServerMember key={member.id} member={member} server={server}/>
+              <ServerMember key={member.id} member={member} serverId={server.id}/>
             ))}
             </div>
           </div>

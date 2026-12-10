@@ -5,6 +5,8 @@ import { act, createElement, type ReactNode } from "react"
 import { parseHTML } from "linkedom"
 import type { PublicChatMessage } from "../src/lib/chat-message"
 
+import { ModalStoreProvider } from "../src/hooks/use-modal-store"
+
 const modules = createRequire(__filename)
 function fixture(path: string, exports: object) {
   modules.cache[modules.resolve(path)] = { exports, loaded: true } as NodeJS.Module
@@ -69,6 +71,8 @@ const table = {
   },
 }
 fixture("../src/lib/db", { db: {
+  $transaction(callback: (tx: unknown) => unknown) { return callback(this) },
+  $queryRaw: () => [author, reader].map(member => ({ ...member, profileId: member.id, leftAt: null })),
   conversationAlias: { findUnique: () => null },
   message: table, directMessage: table,
   member: { findFirst: () => profile === author.id ? author : profile === reader.id ? reader : null,
@@ -264,11 +268,11 @@ async function mountEditor(t: import("node:test").TestContext, route: Route) {
   const { createRoot } = modules("react-dom/client") as typeof import("react-dom/client")
   const roots = [createRoot(authorView), createRoot(readerView)]
   const render = (message: PublicChatMessage) => {
-    roots.forEach((root, i) => root.render(createElement(ChatItem, {
+    roots.forEach((root, i) => root.render(createElement(ModalStoreProvider, {}, createElement(ChatItem, {
       ...message, type: route.type, timestamps: "Jan 1", currentMember: i ? reader : author,
       isUpdated: message.createdAt !== message.updatedAt, socketUrl: "/api/socket/" + route.path,
       socketQuery: { [route.param]: route.id, serverId: "server" },
-    })))
+    }))))
   }
   onEvent = render
   const requests: { content: string, expectedUpdatedAt?: string }[] = []

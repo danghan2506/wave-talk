@@ -8,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { parseHTML } from "linkedom"
 import type { PublicChatMessage } from "../src/lib/chat-message"
 
+import { ModalStoreProvider } from "../src/hooks/use-modal-store"
+
 const modules = createRequire(__filename)
 function fixture(path: string, exports: object) {
   modules.cache[modules.resolve(path)] = { exports, loaded: true } as NodeJS.Module
@@ -119,7 +121,7 @@ test("a failed send stays retryable while the composer keeps the next draft", as
   })
   const ChatInput = modules("../src/components/chat/chat-input").default
   await act(() => root.render(createElement(QueryClientProvider, { client },
-    createElement(ChatInput, { apiUrl: "/api/socket/messages", query: { channelId: "room", serverId: "s" }, name: "room", type: "channel" }),
+    createElement(ModalStoreProvider, {}, createElement(ChatInput, { apiUrl: "/api/socket/messages", query: { channelId: "room", serverId: "s" }, name: "room", type: "channel" })),
   )))
   const input = document.querySelector("input")!
   const type = (value: string) => act(() => {
@@ -396,9 +398,11 @@ test("catch-up stops at the loaded history boundary until fetching an older page
   })
   let rows = makeRows(100, 66)
   let observedCursor: string | null = null
+  let requests = 0
   t.mock.method(globalThis, "fetch", async (path: string) => {
     const cursor = new URL(path, "http://fixture.invalid").searchParams.get("cursor")
     observedCursor = cursor
+    requests++
     const offset = cursor ? rows.findIndex(row => row.id === cursor) + 1 : 0
     const items = rows.slice(offset, offset + 10)
     return Response.json({ items, nextCursor: offset + 10 < rows.length ? items.at(-1)!.id : null })
@@ -421,17 +425,25 @@ test("catch-up stops at the loaded history boundary until fetching an older page
   rows = makeRows(121, 66)
   await refresh()
   assert.deepEqual(loaded(), makeRows(121, 91).map(row => row.id))
+  rows = makeRows(221, 66)
+  await refresh()
+  assert.deepEqual(loaded(), makeRows(221, 91).map(row => row.id))
+  for (let repeat = 0; repeat < 3; repeat++) {
+    const before = requests
+    await refresh()
+    assert.equal(requests - before, 1, "an unchanged head requires one request")
+  }
   await act(() => fetchNextPage())
   assert.equal(observedCursor, "091")
-  assert.deepEqual(loaded(), makeRows(121, 81).map(row => row.id))
-  rows = makeRows(122, 66)
+  assert.deepEqual(loaded(), makeRows(221, 81).map(row => row.id))
+  rows = makeRows(222, 66)
   await refresh()
-  assert.deepEqual(loaded(), makeRows(122, 81).map(row => row.id))
+  assert.deepEqual(loaded(), makeRows(222, 81).map(row => row.id))
   await act(() => fetchNextPage())
   assert.equal(observedCursor, "081")
-  assert.deepEqual(loaded(), makeRows(122, 71).map(row => row.id))
+  assert.deepEqual(loaded(), makeRows(222, 71).map(row => row.id))
   await act(() => fetchNextPage())
   assert.equal(observedCursor, "071")
-  assert.deepEqual(loaded(), makeRows(122, 66).map(row => row.id))
+  assert.deepEqual(loaded(), makeRows(222, 66).map(row => row.id))
   assert.equal(client.getQueryData<History>([queryKey])!.pages.at(-1)?.nextCursor, null)
 })

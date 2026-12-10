@@ -1,6 +1,6 @@
 "use client";
 import { MemberRole } from "@/generated/prisma/enums";
-import { ServerWithMembersWithProfile } from "@/types/types";
+import { ModalServer } from "@/types/types";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,12 +12,13 @@ import { ChevronDown, LogOut, Settings, Trash, UserPlus, Users } from "lucide-re
 import { useModal } from "@/hooks/use-modal-store";
 import { useRef, useSyncExternalStore } from "react";
 interface ServerHeaderProps {
-  server: ServerWithMembersWithProfile;
+  server: ModalServer;
+  inviteCode?: string;
   role?: MemberRole;
   isOwner: boolean;
 }
 
-const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
+const ServerHeader = ({ server, inviteCode, role, isOwner }: ServerHeaderProps) => {
   const isAdmin = role === MemberRole.ADMIN;
   const isModerator = isAdmin || role === MemberRole.MODERATOR;
   const {onOpen} = useModal()
@@ -47,20 +48,20 @@ const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
           openingConfirmation.current = false
         }
       }} className="w-56 text-xs font-medium text-black dark:text-neutral-400 space-y-[2px]">
-            {isModerator && (
-                <DropdownMenuItem onClick={() => onOpen("invite", {server, canRotateInvite: isOwner})} className="text-indigo-500 dark:text-indigo-400 px-3 py-2 text-sm curosr-pointer">
+            {isModerator && inviteCode && (
+                <DropdownMenuItem onClick={() => onOpen("invite", {server: { id: server.id, name: server.name, inviteCode }, canRotateInvite: isOwner})} className="text-indigo-500 dark:text-indigo-400 px-3 py-2 text-sm curosr-pointer">
                     Invite People
                 <UserPlus className="h-4 w-4 ml-auto"/>
                 </DropdownMenuItem>
                 
             )}
-            {isAdmin && (
+            {isOwner && isAdmin && (
                 <DropdownMenuItem onClick={() => onOpen("editServer", {server})} className="px-3 py-2 text-sm curosr-pointer">
                     Server settings
                 <Settings className="h-4 w-4 ml-auto"/>
                 </DropdownMenuItem>
             )}
-            {isAdmin && (
+            {isOwner && isAdmin && (
                 <DropdownMenuItem onClick={() => onOpen("members", {server})} className="px-3 py-2 text-sm curosr-pointer">
                     Manage Members
                 <Users className="h-4 w-4 ml-auto"/>
@@ -75,7 +76,7 @@ const ServerHeader = ({ server, role, isOwner }: ServerHeaderProps) => {
             {isModerator && (
                 <DropdownMenuSeparator/>
             )}
-            {isAdmin && (
+            {isOwner && isAdmin && (
                 <DropdownMenuItem onSelect={() => confirm("deleteServer")} className="text-rose-500 px-3 py-2 text-sm curosr-pointer">
                     Delete Server
                 <Trash className="h-4 w-4 ml-auto"/>

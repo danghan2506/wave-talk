@@ -26,7 +26,7 @@ const EditServerModal = () => {
     useEffect(() => {
         if(server){
             serverForm.setValue("name", server.name);
-            serverForm.setValue("imageUrl", server.imageUrl);
+            serverForm.setValue("imageUrl", server.imageUrl ?? "");
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isModalOpen])

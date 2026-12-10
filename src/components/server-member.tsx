@@ -7,7 +7,7 @@ import { useParams, useRouter } from "next/navigation"
 import UserAvatar from "./user-avatar"
 import { cn } from "@/lib/utils"
 
-const ServerMember = ({member, server} : ServerMemberProps) => {
+const ServerMember = ({member, serverId} : ServerMemberProps) => {
   const roleIconMap =  {
      [MemberRole.GUEST]: <User className="h-4 w-4 mr-2 text-emerald-500" />,
     [MemberRole.MODERATOR]: (
@@ -21,7 +21,7 @@ const ServerMember = ({member, server} : ServerMemberProps) => {
   const router = useRouter()
   const icon = roleIconMap[member.role]
   const onClick = () => {
-    router.push(`/servers/${server.id}/conversations/${member.id}`)
+    router.push(`/servers/${serverId}/conversations/${member.id}`)
   }
   return (
     <button onClick={onClick} className={cn("group px-2 py-2 rounded-md flex items-center gap-x-2 w-full hover:bg-stone-700/10 dark:hover:bg-stone-700/50 transition mb-1", params?.memberId === member.id && "bg-stone-700/20 dark:bg-stone-700")}>

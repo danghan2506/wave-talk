@@ -41,11 +41,18 @@ function matching(where: Filter) {
 const table = {
   findMany: () => { reads++; return [row] },
   findFirst: () => ({ ...row, updatedAt: new Date(row.updatedAt) }),
-  create: () => row,
+  createManyAndReturn: () => [row],
   update: () => row,
-  updateManyAndReturn: ({ data }: { data: { content: string, updatedAt: Date } }) => [{ ...row, ...data }],
+  updateManyAndReturn: ({ data }: { data: { content: string, updatedAt: Date } }) => [data.updatedAt ? { ...row, ...data } : row],
 }
 replaceModule("../src/lib/db", { db: {
+  $transaction(callback: (tx: unknown) => unknown) { return callback(this) },
+  $queryRaw: (_sql: TemplateStringsArray, ...values: string[]) => {
+    const scope: Filter = values.length === 3
+      ? { server: { channels: { some: { id: values[1] } } }, serverId: values[2], profileId: values[0] }
+      : { OR: [{ conversationsInitiated: { some: { id: values[0] } } }, { conversationsReceived: { some: { id: values[0] } } }] }
+    return matching(scope).map(member => ({ ...member, leftAt: null }))
+  },
   conversationAlias: { findUnique: () => null },
   profile: { findUnique: ({ where }: { where: { userId: string } }) => ({ id: where.userId }) },
   member: { findFirst: ({ where }: { where: Filter }) => matching(where)[0], findMany: ({ where }: { where: Filter }) => matching(where) },

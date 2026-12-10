@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { test } from "node:test"
-import { act, createElement, type ReactNode } from "react"
-import { renderToStaticMarkup } from "react-dom/server"
+import { act, createElement, useEffect, type ReactNode } from "react"
+import { ModalStoreProvider, useModal } from "../src/hooks/use-modal-store"
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server"
 import { parseHTML } from "linkedom"
-import { channelFormSchema, contentFormSchema, serverFormSchema } from "../src/validation/form-schema"
-import { sendMessageSchema } from "../src/lib/send-message"
+import { channelFormSchema, contentFormSchema, sendMessageSchema, serverFormSchema } from "../src/validation/form-schema"
 
+const renderToStaticMarkup = (element: ReactNode) => renderMarkup(createElement(ModalStoreProvider, {}, element))
 const modules = createRequire(__filename)
 function fixture(path: string, exports: object) {
   modules.cache[modules.resolve(path)] = { exports, loaded: true } as NodeJS.Module
@@ -28,12 +29,14 @@ const item = (name: string, fileUrl: string | null, fileMime?: string) => {
   }))
 }
 
-for (const [name, mime, label] of [
+for (const [name, mime, label, fileUrl = url] of [
   ["picture", "image/png", "Image"],
   ["document.pdf", "application/pdf", "PDF"],
   ["song.mp3", "audio/mpeg", "Audio"],
   ["clip.mp4", "video/mp4", "Video"],
   ["archive.zip", "application/zip", "File"],
+  ["legacy.mp3", "application/octet-stream", "Audio"],
+  ["opaque", undefined, "PDF", "https://example.ufs.sh/f/guide.pdf?download=1"],
   ["old.PNG", undefined, "Image"],
   ["old.pdf", undefined, "PDF"],
   ["opaque", undefined, "File"],
@@ -42,13 +45,13 @@ for (const [name, mime, label] of [
   test(`attachment preview and chat render ${name} as ${label} and offer an open link`, () => {
     const FileUpload = modules("../src/components/file-upload").default
     const preview = renderToStaticMarkup(createElement(FileUpload, {
-      endpoint: "messageFile", value: url, fileName: name, fileMime: mime, onChange() {},
+      endpoint: "messageFile", value: fileUrl, fileName: name, fileMime: mime, onChange() {},
     }))
-    for (const markup of [preview, item(name, url, mime)]) {
+    for (const markup of [preview, item(name, fileUrl, mime)]) {
       const { document } = parseHTML(markup)
       assert.equal(!!document.querySelector("img"), label === "Image")
       const link = document.querySelector('a[aria-label^="Open attachment"]')
-      assert.equal(link?.getAttribute("href"), url)
+      assert.equal(link?.getAttribute("href"), fileUrl)
       assert.equal(link?.getAttribute("target"), "_blank")
       assert.ok(link?.getAttribute("rel")?.includes("noopener"))
       if (label !== "Image") assert.ok(markup.includes(label))
@@ -111,7 +114,6 @@ test("attachment modal reports failed upload/send and reuses its operation ID un
   const { createRoot } = modules("react-dom/client") as typeof import("react-dom/client")
   const { QueryClient, QueryClientProvider } = modules("@tanstack/react-query") as typeof import("@tanstack/react-query")
   const { chatReceiptKey } = modules("../src/lib/chat-history") as typeof import("../src/lib/chat-history")
-  const { useModal } = modules("../src/hooks/use-modal-store") as typeof import("../src/hooks/use-modal-store")
   const Wrapper = ({ children }: { children: ReactNode }) => createElement("div", {}, children)
   fixture("../src/components/ui/dialog", {
     Dialog: ({ open, children }: { open: boolean, children: ReactNode }) => open ? children : null,
@@ -147,7 +149,6 @@ test("attachment modal reports failed upload/send and reuses its operation ID un
   t.after(async () => {
     await act(() => root.unmount())
     client.clear()
-    await act(() => useModal.getState().onClose())
     Reflect.deleteProperty(globalThis, "window")
     Reflect.deleteProperty(globalThis, "document")
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT")
@@ -155,10 +156,13 @@ test("attachment modal reports failed upload/send and reuses its operation ID un
   const fire = (selector: string, event: string) => act(async () => {
     element.querySelector(selector)!.dispatchEvent(new window.Event(event, { bubbles: true, cancelable: true }))
   })
-  await act(() => {
-    useModal.getState().onOpen("messageFile", { apiUrl: "/api/socket/messages", query: { channelId: "room" } })
-    root.render(createElement(QueryClientProvider, { client }, createElement(MessageFileModal)))
-  })
+  function OpenAttachment() {
+    const { onOpen } = useModal()
+    useEffect(() => { onOpen("messageFile", { apiUrl: "/api/socket/messages", query: { channelId: "room" } }) }, [onOpen])
+    return createElement(MessageFileModal)
+  }
+  await act(() => root.render(createElement(ModalStoreProvider, {},
+    createElement(QueryClientProvider, { client }, createElement(OpenAttachment)))))
   await fire("#fail-upload", "click")
   assert.match(element.querySelector('[role="alert"]')?.textContent ?? "", /could not upload/i)
   await fire("#invalid-upload", "click")

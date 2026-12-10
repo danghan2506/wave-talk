@@ -94,6 +94,16 @@ test("membership-lifecycle with local PostgreSQL", { skip: !databaseUrl }, async
     guest = members[0]
   })
 
+  await t.test("Guest sidebar serializes only public member and server props", async () => {
+    const sidebar = modules("../src/components/server-sidebar").default
+    const tree = await run(guestUserId, () => sidebar({ serverId: server.id }))
+    const props = JSON.stringify(tree, (key, value) => key.startsWith("_") ? undefined : value)
+    assert.ok(props.includes(owner.name) && props.includes(admin.id))
+    for (const secret of [owner.email, owner.userId, guestUserId, server.inviteCode, owner.id, "profileId", "inviteCode"]) {
+      assert.ok(!props.includes(secret), "Guest sidebar contains a private field")
+    }
+  })
+
   await t.test("unknown and replaced invite codes show the invalid link state", async () => {
     const invalid = await run(guestUserId, () => invite(randomUUID()))
     assert.match(renderToStaticMarkup(invalid), /invalid or has expired/i)
@@ -113,6 +123,39 @@ test("membership-lifecycle with local PostgreSQL", { skip: !databaseUrl }, async
   const setOwnerDeparture = async (leftAt: Date | null) => {
     await db.member.update({ where: { id: admin.id }, data: { leftAt } })
   }
+
+  await t.test("member administration distinguishes malformed requests, missing membership and database failure", async () => {
+    const patch = (req: Request) => run(owner.userId, () => membersRoute.PATCH(req, memberParams()))
+    const malformed = new Request(memberRequest("PATCH").url, { method: "PATCH", body: "{" })
+    assert.equal((await patch(malformed)).status, 400)
+    afterMemberUpdate = async () => { throw Error("Fixture persistence failure") }
+    try {
+      assert.equal((await patch(memberRequest("PATCH"))).status, 500)
+    } finally {
+      afterMemberUpdate = undefined
+      await db.member.update({ where: { id: guest!.id }, data: { role: "GUEST" } })
+    }
+    const missing = await run(owner.userId, () => membersRoute.PATCH(memberRequest("PATCH"),
+      { params: Promise.resolve({ memberId: randomUUID() }) }))
+    assert.equal(missing.status, 404)
+  })
+
+  await t.test("sidebar restricts invite sharing and the management roster to authorized viewers", async () => {
+    const sidebar = modules("../src/components/server-sidebar").default
+    const serialized = async (userId: string) => JSON.stringify(await run(userId, () => sidebar({ serverId: server.id })),
+      (key, value) => key.startsWith("_") ? undefined : value)
+    const ownerProps = await serialized(owner.userId)
+    assert.ok(ownerProps.includes(owner.email) && ownerProps.includes(inviteCode))
+    assert.ok(!ownerProps.includes(owner.userId) && !ownerProps.includes(guestUserId))
+    await db.member.update({ where: { id: guest!.id }, data: { role: "MODERATOR" } })
+    try {
+      const moderatorProps = await serialized(guestUserId)
+      assert.ok(moderatorProps.includes(inviteCode))
+      assert.ok(!moderatorProps.includes(owner.email) && !moderatorProps.includes(owner.userId))
+    } finally {
+      await db.member.update({ where: { id: guest!.id }, data: { role: "GUEST" } })
+    }
+  })
 
   await t.test("an inactive owner cannot change a role or kick a member", async () => {
     assert.ok(guest)
@@ -201,6 +244,65 @@ test("membership-lifecycle with local PostgreSQL", { skip: !databaseUrl }, async
       await db.member.update({ where: { id: guestId }, data: { leftAt: null } })
     }
   })
+
+  for (const kind of ["channel", "dm"] as const) {
+    for (const method of ["POST", "PATCH", "DELETE"] as const) {
+      await t.test(kind + " " + method + " rechecks authorization after a concurrent membership change", async () => {
+        assert.ok(guest)
+        const guestId = guest.id
+        const channel = kind === "channel"
+        const moderate = channel && method === "DELETE"
+        const target = channel ? guestId : admin.id
+        const [memberOneId, memberTwoId] = [admin.id, guestId].sort()
+        const dm = await db.conversation.upsert({
+          where: { memberOneId_memberTwoId: { memberOneId, memberTwoId } },
+          update: {}, create: { memberOneId, memberTwoId },
+        })
+        const original = { content: "original", memberId: moderate ? admin.id : guestId }
+        const row = channel ? await db.message.create({ data: { ...original, channelId: voice.id } }) :
+          await db.directMessage.create({ data: { ...original, conversationId: dm.id } })
+        if (moderate) await db.member.update({ where: { id: guestId }, data: { role: "MODERATOR" } })
+        const path = channel ? "messages" : "direct-messages"
+        const handler = modules("../src/pages/api/socket/" + path + "/" +
+          (method === "POST" ? "index" : channel ? "[messageId]" : "[directMessageId]")).default
+        const query = { serverId: server.id, channelId: voice.id, conversationId: dm.id, directMessageId: row.id, messageId: row.id }
+        const clientMessageId = randomUUID()
+        let writing!: Promise<number>
+        let settled = false
+        let blocked = false
+        try {
+          await db.$transaction(async tx => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+            await tx.member.update({ where: { id: target }, data: moderate ? { role: "GUEST" } : { leftAt: new Date() } })
+            writing = run(guestUserId, () => handler({ method, query, body: { content: "raced", clientMessageId } }, {
+              status: (code: number) => ({ json: () => code }),
+            }))
+            void writing.then(() => { settled = true })
+            const deadline = Date.now() + 5000
+            while (!settled && !blocked && Date.now() < deadline) {
+              const [activity] = await tx.$queryRaw<{ blocked: boolean }[]>`
+                SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))) AS blocked
+              `
+              blocked = activity.blocked
+              if (!blocked) await wait(15)
+            }
+          }, { timeout: 15000 })
+          assert.equal(await writing, moderate ? 403 : 404)
+          assert.equal(blocked, true, "chat authorization waited for the membership change")
+          const current = channel ? await db.message.findUniqueOrThrow({ where: { id: row.id } }) :
+            await db.directMessage.findUniqueOrThrow({ where: { id: row.id } })
+          assert.equal(current.content, "original")
+          assert.equal(current.deleted, false)
+          assert.equal(channel ? await db.message.count({ where: { clientMessageId } }) :
+            await db.directMessage.count({ where: { clientMessageId } }), 0)
+        } finally {
+          await db.member.update({ where: { id: target }, data: { leftAt: null, ...(moderate && { role: "GUEST" }) } })
+          await db.message.deleteMany({ where: { OR: [{ id: row.id }, { clientMessageId }] } })
+          await db.directMessage.deleteMany({ where: { OR: [{ id: row.id }, { clientMessageId }] } })
+        }
+      })
+    }
+  }
 
   await t.test("parallel opposite DM opens resolve one thread and both authors are retained after leave and kick", async () => {
     const guestProfile = await db.profile.upsert({

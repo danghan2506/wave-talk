@@ -28,7 +28,7 @@ const ServerSection = ({
           </button>
         </ActionTooltip>
       )}
-      {role === MemberRole.ADMIN && sectionType === "members" && (
+      {server && sectionType === "members" && (
         <ActionTooltip label="Manage Members" side="top">
           <button
             onClick={() => onOpen("members", {server})}

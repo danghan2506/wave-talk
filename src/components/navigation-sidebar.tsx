@@ -12,6 +12,7 @@ const NavigationSidebar = async () => {
   const profile = await fetchCurrentProfile();
   if (!profile) redirect("/");
   const servers = await db.server.findMany({
+    select: { id: true, name: true, imageUrl: true },
     where: {
       members: {
         some: {
