@@ -47,6 +47,8 @@ function SheetOverlay({
 function SheetContent({
   className,
   children,
+  onEscapeKeyDown,
+  onPointerDownOutside,
   side = "right",
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
@@ -69,6 +71,20 @@ function SheetContent({
             "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
           className
         )}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event)
+          // A Base UI alert has its own Escape handling and isn't a Radix layer.
+          if (document.querySelector('[data-slot="sheet-content"] [data-slot="alert-dialog-content"][data-open]')) {
+            event.preventDefault()
+          }
+        }}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          const { target } = event.detail.originalEvent
+          if (target instanceof Element && target.closest('[data-slot="alert-dialog-content"], [data-slot="alert-dialog-overlay"]')) {
+            event.preventDefault()
+          }
+        }}
         {...props}
       >
         {children}
