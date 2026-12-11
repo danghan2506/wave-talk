@@ -42,19 +42,27 @@ for (const [name, mime, label, fileUrl = url] of [
   ["opaque", undefined, "File"],
   ["looks-like.png", "application/x-unknown", "File"],
 ] as const) {
-  test(`attachment preview and chat render ${name} as ${label} and offer an open link`, () => {
+  test(`attachment preview and chat render ${name} as ${label}`, () => {
     const FileUpload = modules("../src/components/file-upload").default
     const preview = renderToStaticMarkup(createElement(FileUpload, {
       endpoint: "messageFile", value: fileUrl, fileName: name, fileMime: mime, onChange() {},
     }))
-    for (const markup of [preview, item(name, fileUrl, mime)]) {
+    const chat = item(name, fileUrl, mime)
+    for (const [markup, opensImageViewer] of [[preview, false], [chat, true]] as const) {
       const { document } = parseHTML(markup)
       assert.equal(!!document.querySelector("img"), label === "Image")
+      if (label === "Image") {
+        const image = document.querySelector("img")!
+        assert.equal(image.getAttribute("src"), fileUrl)
+        assert.equal(image.getAttribute("alt"), name)
+        assert.equal(!!image.closest('button[aria-label^="Preview attachment"]'), opensImageViewer)
+        continue
+      }
       const link = document.querySelector('a[aria-label^="Open attachment"]')
       assert.equal(link?.getAttribute("href"), fileUrl)
       assert.equal(link?.getAttribute("target"), "_blank")
       assert.ok(link?.getAttribute("rel")?.includes("noopener"))
-      if (label !== "Image") assert.ok(markup.includes(label))
+      assert.ok(markup.includes(label))
     }
   })
 }
@@ -93,16 +101,15 @@ test("channel names use at most 256 UTF-8 bytes after trimming", () => {
   if (!tooLong.success) assert.deepEqual(tooLong.error.issues[0].path, ["name"])
 })
 
-test("chat message and channel actions have named, separate buttons", () => {
+test("chat message and channel actions have named menu buttons", () => {
   const { document } = parseHTML(item("hello", null))
-  assert.ok(document.querySelector('button[aria-label="Edit message"]'))
-  assert.ok(document.querySelector('button[aria-label="Delete message"]'))
+  assert.ok(document.querySelector('button[aria-label="Message options"][aria-haspopup="menu"]'))
+  assert.equal(document.querySelector("button button"), null)
   const ServerChannel = modules("../src/components/server-channel").default
   const channel = parseHTML(renderToStaticMarkup(createElement(ServerChannel, {
     channel: { id: "channel", name: "news", type: "TEXT" }, server: { id: "server" }, role: "ADMIN",
   }))).document
-  assert.ok(channel.querySelector('button[aria-label="Edit channel"]'))
-  assert.ok(channel.querySelector('button[aria-label="Delete channel"]'))
+  assert.ok(channel.querySelector('button[aria-label="Channel options"][aria-haspopup="menu"]'))
   assert.equal(channel.querySelector("button button"), null)
 })
 

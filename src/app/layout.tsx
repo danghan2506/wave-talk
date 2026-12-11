@@ -32,7 +32,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <ClerkProvider>
+    <ClerkProvider
+      localization={{
+        signIn: {
+          start: {
+            title: "Sign in",
+            titleCombined: "Sign in",
+            subtitle: "Welcome back to WaveTalk",
+            subtitleCombined: "Welcome back to WaveTalk",
+          },
+        },
+        signUp: {
+          start: {
+            title: "Create an account",
+            titleCombined: "Create an account",
+            subtitle: "Join WaveTalk and connect with your communities",
+            subtitleCombined: "Join WaveTalk and connect with your communities",
+          },
+        },
+      }}
+    >
       <html lang="en" suppressHydrationWarning>
         <body
           className={cn(

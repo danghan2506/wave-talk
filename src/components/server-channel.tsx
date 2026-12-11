@@ -3,11 +3,11 @@
 import { ChannelType, MemberRole } from "@/generated/prisma/enums"
 import { cn } from "@/lib/utils"
 import type { ServerChannelsProps } from "@/types/types"
-import { Edit, Lock, MessageSquareMore, Mic, Trash, Video } from "lucide-react"
+import { Edit, Lock, MessageSquareMore, Mic, MoreHorizontal, Trash, Video } from "lucide-react"
 import { useParams, useRouter } from "next/navigation"
 import { useModal } from "@/hooks/use-modal-store"
-import ActionTooltip from "./action-tooltip"
 import { Button } from "./ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu"
 
 const iconMap = {
   [ChannelType.TEXT]: MessageSquareMore,
@@ -36,24 +36,21 @@ const ServerChannel = ({ channel, server, role }: ServerChannelsProps) => {
         {systemChannel && <Lock className="ml-auto size-4 shrink-0" />}
       </button>
       {!systemChannel && role !== MemberRole.GUEST && (
-        <>
-          <ActionTooltip label="Edit channel">
-            <Button
-              type="button" variant="ghost" size="icon" aria-label="Edit channel"
-              onClick={event => onOpen("editChannel", { channel, server, returnFocusTo: event.currentTarget })}
-            >
-              <Edit />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Channel options">
+              <MoreHorizontal />
             </Button>
-          </ActionTooltip>
-          <ActionTooltip label="Delete channel">
-            <Button
-              type="button" variant="ghost" size="icon" aria-label="Delete channel"
-              onClick={event => onOpen("deleteChannel", { channel, server, returnFocusTo: event.currentTarget })}
-            >
-              <Trash />
-            </Button>
-          </ActionTooltip>
-        </>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onOpen("editChannel", { channel, server })}>
+              <Edit /> Edit channel
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => onOpen("deleteChannel", { channel, server })}>
+              <Trash /> Delete channel
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )

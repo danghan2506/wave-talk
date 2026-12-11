@@ -152,7 +152,33 @@ fixture("../src/components/action-tooltip", { __esModule: true,
     createElement("span", { "data-tooltip": label }, children),
 })
 
+// Exercise the editor through the menu action without Radix positioning and portals in LinkeDOM.
+const renderChildren = ({ children }: { children: ReactNode }) => children
+fixture("../src/components/ui/dropdown-menu", {
+  DropdownMenu: renderChildren,
+  DropdownMenuTrigger: renderChildren,
+  DropdownMenuContent: renderChildren,
+  DropdownMenuItem: ({ children, onSelect }: { children: ReactNode, onSelect: () => void }) =>
+    createElement("button", { type: "button", role: "menuitem", onClick: onSelect }, children),
+})
+
 for (const route of routes) {
+  test(route.path + " editor cancels a draft without sending a PATCH", async t => {
+    reset()
+    const ui = await mountEditor(t, route)
+    await ui.open()
+    await ui.typeText("Discard this draft")
+    assert.equal(ui.input()!.value, "Discard this draft")
+
+    await ui.cancel()
+    assert.equal(ui.input(), null)
+    assert.match(ui.authorView.textContent!, /hello  /)
+    assert.equal(ui.requests.length, 0)
+
+    await ui.open()
+    assert.equal(ui.input()!.value, original)
+  })
+
   test(route.path + " editor closes unchanged Save or Enter without a PATCH and keeps the edited label", async t => {
     reset()
     const ui = await mountEditor(t, route)
@@ -322,7 +348,16 @@ async function mountEditor(t: import("node:test").TestContext, route: Route) {
     authorView, readerView, requests, input,
     fail: (status: number) => { failure = status },
     publish: (message: PublicChatMessage) => act(() => render(message)),
-    open: () => act(() => authorView.querySelector('button[aria-label="Edit message"]')!.dispatchEvent(new window.Event("click", { bubbles: true }))),
+    open: () => act(() => {
+      const item = [...authorView.querySelectorAll('[role="menuitem"]')].find(item => item.textContent?.trim() === "Edit message")
+      assert.ok(item)
+      item.dispatchEvent(new window.Event("click", { bubbles: true }))
+    }),
+    cancel: () => act(() => {
+      const button = authorView.querySelector('form button[type="button"]')
+      assert.equal(button?.textContent, "Cancel")
+      button!.dispatchEvent(new window.Event("click", { bubbles: true }))
+    }),
     enter: async (keys: Parameters<typeof enter>[0]) => {
       let allowed = false
       await act(async () => { allowed = enter(keys) })

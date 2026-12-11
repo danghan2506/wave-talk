@@ -1,8 +1,8 @@
 import type { Member } from "@/generated/prisma/client";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import UserAvatar from "../user-avatar";
 import ActionTooltip from "../action-tooltip";
-import { Edit, ShieldUser, Trash, User, UserStar } from "lucide-react";
+import { Edit, MoreHorizontal, ShieldUser, Trash, User, UserStar } from "lucide-react";
 import { Attachment } from "../attachment";
 import { cn } from "@/lib/utils";
 import { ContentFormData, contentFormSchema } from "@/validation/form-schema"
@@ -11,6 +11,7 @@ import { useForm } from "react-hook-form";
 import { Form, FormControl, FormField, FormItem, FormMessage } from "../ui/form";
 import { Textarea } from "../ui/textarea";
 import { Button } from "../ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import qs from "query-string"
 import axios from "axios";
 import { useModal } from "@/hooks/use-modal-store";
@@ -60,6 +61,7 @@ const ChatItem = ({
   const [editError, setEditError] = useState<string | null>(null);
   const isEditing = editSnapshot !== null;
   const editButton = useRef<HTMLButtonElement>(null);
+  const messageActionsButton = useRef<HTMLButtonElement>(null);
   const returnToEditorButton = useRef(false);
   useEffect(() => {
     if (!isEditing && returnToEditorButton.current) {
@@ -83,14 +85,16 @@ const ChatItem = ({
     }
   })
   const isLoading = contentForm.formState.isSubmitting;
+  const cancelEditing = useCallback(() => setEditSnapshot(null), []);
+
   useEffect(() => {
     if (!isEditing || isLoading) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setEditSnapshot(null);
+      if (event.key === "Escape") cancelEditing();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isEditing, isLoading]);
+  }, [cancelEditing, isEditing, isLoading]);
 
   const startEditing = () => {
     // Textarea values normalize CRLF and CR to LF, including after a user undoes a change.
@@ -180,9 +184,9 @@ const ChatItem = ({
           )}
           {!fileUrl && isEditing && (
             <Form {...contentForm}>
-                <form className="flex items-center w-full gap-x-2 pt-2" onSubmit={submitEdit}>
+                <form className="flex w-full flex-wrap items-center gap-2 pt-2" onSubmit={submitEdit}>
                     <FormField control={contentForm.control} name="content" render={({field}) => (
-                        <FormItem className="flex-1">
+                        <FormItem className="min-w-0 flex-1 basis-40">
                             <div className="relative w-full">
                                 <FormControl>
                                     <Textarea aria-label="Edit message" autoFocus rows={1} onKeyDown={handleEditKeyDown} disabled={isLoading} className="p-2 bg-stone-200/90 dark:bg-stone-700/75 border-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0 text-stone-600 dark:text-stone-200" placeholder="Edit message" {...field} />
@@ -191,7 +195,12 @@ const ChatItem = ({
                             <FormMessage role="alert" />
                         </FormItem>
                     )}></FormField>
-                    <Button type="submit" disabled={isLoading} size="sm" variant="default">Save</Button>
+                    <div className="ml-auto flex shrink-0 gap-2">
+                      <Button type="submit" disabled={isLoading} size="sm">Save</Button>
+                      <Button type="button" disabled={isLoading} size="sm" variant="outline" onClick={cancelEditing}>
+                        Cancel
+                      </Button>
+                    </div>
                 </form>
                 {editError && <p role="alert" className="mt-1 text-sm text-destructive">{editError}</p>}
                 <span className="text-[10px] mt-1 text-stone-400">Esc to cancel, Enter to save, Shift+Enter for a new line</span>
@@ -200,27 +209,30 @@ const ChatItem = ({
         </div>
       </div>
       {(canEditMessage || canDeleteMessage) && (
-        <div className="ml-1 flex shrink-0 self-start">
-          {canEditMessage && !isEditing && (
-            <ActionTooltip label="Edit">
-              <Button ref={editButton} type="button" variant="ghost" size="icon" aria-label="Edit message" onClick={startEditing}>
-                <Edit />
-              </Button>
-            </ActionTooltip>
-          )}
-          {canDeleteMessage && (
-            <ActionTooltip label="Delete">
-              <Button
-                type="button" variant="ghost" size="icon" aria-label="Delete message"
-                onClick={event => onOpen("deleteMessage", {
-                  apiUrl: `${socketUrl}/${id}`, query: socketQuery, returnFocusTo: event.currentTarget,
-                })}
-              >
-                <Trash />
-              </Button>
-            </ActionTooltip>
-          )}
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button ref={messageActionsButton} type="button" variant="ghost" size="icon" className="ml-1 shrink-0 self-start" aria-label="Message options">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canEditMessage && !isEditing && (
+              <DropdownMenuItem onSelect={() => {
+                editButton.current = messageActionsButton.current;
+                startEditing();
+              }}>
+                <Edit /> Edit message
+              </DropdownMenuItem>
+            )}
+            {canDeleteMessage && (
+              <DropdownMenuItem variant="destructive" onSelect={() => onOpen("deleteMessage", {
+                apiUrl: `${socketUrl}/${id}`, query: socketQuery, returnFocusTo: messageActionsButton.current ?? undefined,
+              })}>
+                <Trash /> Delete message
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   );
